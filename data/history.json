@@ -216,6 +216,71 @@
         }
       ],
       "data_source": "real"
+    },
+    "2026-11-02": {
+      "week_start": "2026-11-02",
+      "week_end": "2026-11-08",
+      "overall_summary": "本周 MOZA 舆情共监测到 4 条提及，来源包括 SimRacingSetup、Studio397、iRacing。整体情绪相对中性，正面占比 50%，中性占比 50%，负面占比 0%。本周最热门话题为\"2026 FIA F4 Global Esports Championship presented by MOZA season begins October 31st\"。舆情整体平稳，建议持续关注社区动态。",
+      "mention_count": 4,
+      "mention_change": 0,
+      "positive_pct": 50,
+      "neutral_pct": 50,
+      "negative_pct": 0,
+      "topics": [
+        {
+          "rank": 1,
+          "topic": "2026 FIA F4 Global Esports Championship presented by MOZA season begins October 31st",
+          "summary": "The FIA F4 Global Esports Championship returns this weekend, and 30 drivers across three regions around the globe are set to battle for their share of the returning prize pool of..."
+        },
+        {
+          "rank": 2,
+          "topic": "MOZA R5 Pro PRIME Lite Sim Racing Bundle with XL RS Black Fabric Seat",
+          "summary": "The post MOZA R5 Pro PRIME Lite Sim Racing Bundle with XL RS Black Fabric Seat appeared first on Sim Racing Setups."
+        },
+        {
+          "rank": 3,
+          "topic": "Moza R5 Pro,come settare le formula",
+          "summary": "Moza R5 Pro,come settare le formula"
+        },
+        {
+          "rank": 4,
+          "topic": "2026 FIA F4 Global Esports Championship Presented by MOZA | Race Preview | Races 1 & 2",
+          "summary": "The FIA F4 Global Esports Championship Presented by MOZA returns this weekend to kick off the 2026 season. The first two races of the year are scheduled for Saturday, October..."
+        }
+      ],
+      "risks": [
+        {
+          "level": "green",
+          "content": "本周舆情整体健康，负面讨论占比处于低位",
+          "source": "全渠道监控"
+        }
+      ],
+      "sentiments": [
+        {
+          "sentiment": "positive",
+          "viewpoint": "2026 FIA F4 Global Esports Championship presented by MOZA season begins October 31st The FIA F4 Global Esports Championship returns this weekend, and 30 drivers across three regions around the globe...",
+          "source": "iRacing"
+        },
+        {
+          "sentiment": "neutral",
+          "viewpoint": "MOZA R5 Pro PRIME Lite Sim Racing Bundle with XL RS Black Fabric Seat The post MOZA R5 Pro PRIME Lite Sim Racing Bundle with XL RS Black Fabric Seat appeared first on Sim Racing Setups.",
+          "source": "SimRacingSetup"
+        },
+        {
+          "sentiment": "positive",
+          "viewpoint": "2026 FIA F4 Global Esports Championship Presented by MOZA | Race Preview | Races 1 & 2 The FIA F4 Global Esports Championship Presented by MOZA returns this weekend to kick off the 2026 season. The...",
+          "source": "iRacing"
+        }
+      ],
+      "actions": [
+        {
+          "action_text": "借助\"2026 FIA F4 Global Esports Championship presented by MOZA season begins October 31st\"的正面热度，在社交媒体加大传播力度，扩大品牌声量"
+        },
+        {
+          "action_text": "定期与社区互动，收集用户反馈用于产品迭代"
+        }
+      ],
+      "data_source": "real"
     }
   },
   "competitors": {
@@ -430,6 +495,96 @@
             "negative"
           ]
         ],
+        "WINCTRL": [],
+        "VIRPIL": []
+      }
+    },
+    "2026-10-26": {
+      "week_start": "2026-10-26",
+      "week_end": "2026-11-01",
+      "summary": "本周竞品动态：Fanatec本周动态平稳，主要动态：SimRacing Expo Frankfurt 2026 review – Traxion Control Podcast The Traxion team ；Simagic本周出现一些负面讨论，主要动态：SimRacing Expo Frankfurt 2026 review – Traxion Control Podcast The Traxion team ；Thrustmaster本周暂无显著公开动态；PXN本周暂无显著公开动态；WINCTRL本周暂无显著公开动态；VIRPIL本周暂无显著公开动态。MOZA 需持续关注竞品产品发布和社区反馈，保持竞争力。",
+      "data_source": "real",
+      "counts": {
+        "Fanatec": 3,
+        "Simagic": 1,
+        "Thrustmaster": 0,
+        "PXN": 0,
+        "WINCTRL": 0,
+        "VIRPIL": 0
+      },
+      "data": {
+        "Fanatec": [
+          [
+            "community_feedback",
+            "SimRacing Expo Frankfurt 2026 review – Traxion Control Podcast The Traxion team is back from the SimRacing Expo Frankfurt 2026, with John Munro and Thomas Harrison-Lord downloading their (very tired)...",
+            "TraxionGG",
+            "negative"
+          ],
+          [
+            "community_feedback",
+            "SimRacing Expo Frankfurt returns in September 2027 Next year’s SimRacing Expo Frankfurt will take place earlier than usual. The post SimRacing Expo Frankfurt returns in September 2027 appeared first...",
+            "TraxionGG",
+            "neutral"
+          ],
+          [
+            "community_feedback",
+            "WATCH: 2027’s most exciting sim racing equipment Check out our guide to 2027's most exciting sim racing equipment, featuring a round-up of hardware we discovered at SimRacing Expo Frankfurt. The post...",
+            "TraxionGG",
+            "positive"
+          ]
+        ],
+        "Simagic": [
+          [
+            "community_feedback",
+            "SimRacing Expo Frankfurt 2026 review – Traxion Control Podcast The Traxion team is back from the SimRacing Expo Frankfurt 2026, with John Munro and Thomas Harrison-Lord downloading their (very tired)...",
+            "TraxionGG",
+            "negative"
+          ]
+        ],
+        "Thrustmaster": [],
+        "PXN": [],
+        "WINCTRL": [],
+        "VIRPIL": []
+      }
+    },
+    "2026-11-02": {
+      "week_start": "2026-11-02",
+      "week_end": "2026-11-08",
+      "summary": "本周竞品动态：Fanatec本周社区反馈偏正面，主要动态：‘Gran Turismo Eifel Cup 2026’ launched, featuring Fanatec prizes and special Por；Simagic本周暂无显著公开动态；Thrustmaster本周社区反馈偏正面，主要动态：Thrustmaster T598 Warranty and Free Cable Locking Kit Thrustmaster announces a w；PXN本周暂无显著公开动态；WINCTRL本周暂无显著公开动态；VIRPIL本周暂无显著公开动态。MOZA 需持续关注竞品产品发布和社区反馈，保持竞争力。",
+      "data_source": "real",
+      "counts": {
+        "Fanatec": 2,
+        "Simagic": 0,
+        "Thrustmaster": 1,
+        "PXN": 0,
+        "WINCTRL": 0,
+        "VIRPIL": 0
+      },
+      "data": {
+        "Fanatec": [
+          [
+            "product_change",
+            "‘Gran Turismo Eifel Cup 2026’ launched, featuring Fanatec prizes and special Porsche livery A new Gran Turismo 7 time trial competition is being launched, featuring Fanatec prizes and Team Black...",
+            "TraxionGG",
+            "positive"
+          ],
+          [
+            "community_feedback",
+            "Are Fanatec Black Friday 2026 Deals Worth Waiting For? Keep updated with the Fanatec 2026 Black Friday sale. Stay up to date with all of… Read More »Are Fanatec Black Friday 2026 Deals Worth Waiting...",
+            "SimRacingSetup",
+            "positive"
+          ]
+        ],
+        "Simagic": [],
+        "Thrustmaster": [
+          [
+            "community_feedback",
+            "Thrustmaster T598 Warranty and Free Cable Locking Kit Thrustmaster announces a worldwide two",
+            "BoxThisLap",
+            "positive"
+          ]
+        ],
+        "PXN": [],
         "WINCTRL": [],
         "VIRPIL": []
       }
