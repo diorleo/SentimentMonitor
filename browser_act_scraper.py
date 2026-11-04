@@ -98,6 +98,8 @@ COMPETITOR_QUERIES = {
     "PXN": ["PXN sim racing wheel", "PXN V10 V12 steering wheel"],
     "WINCTRL": ["WINCTRL sim racing", "WINDRIVE direct drive"],
     "VIRPIL": ["VIRPIL hotas joystick", "VPC Constellation WarBRD"],
+    "Conspit": ["Conspit sim racing", "Conspit pedal steering wheel"],
+    "Asetek": ["Asetek SimSports", "Asetek La Prima Forte wheel"],
 }
 
 # Bing News RSS — same queries as Google News, different search engine

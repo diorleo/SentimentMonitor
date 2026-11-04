@@ -142,6 +142,8 @@ COMPETITOR_QUERIES = {
     "PXN": "PXN sim racing",
     "WINCTRL": "WINCTRL",
     "VIRPIL": "VIRPIL",
+    "Conspit": "Conspit sim racing",
+    "Asetek": "Asetek SimSports",
 }
 
 # Category keywords for competitor post classification

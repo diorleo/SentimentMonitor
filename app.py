@@ -166,21 +166,37 @@ def init_db():
         except sqlite3.OperationalError:
             conn.execute("ALTER TABLE weekly_reports ADD COLUMN sources TEXT")
 
+        # Ensure every known competitor brand exists (idempotent — backfills any
+        # newly added brands into an existing DB on startup).
+        seed_competitors(conn)
+
+
+# Canonical competitor list: single source of truth for brand names + colours.
+# Used by seed_competitors (idempotent backfill), _DEFAULT_COMPETITOR_COLORS
+# (bulk-sync auto-create), and mirrored in the crawlers' query tables.
+_COMPETITOR_BRANDS = [
+    ("Fanatec", "#f5a623"),
+    ("Simagic", "#00c2ff"),
+    ("Thrustmaster", "#e53935"),
+    ("PXN", "#7c4dff"),
+    ("WINCTRL", "#00e676"),
+    ("VIRPIL", "#ff6d00"),
+    ("Conspit", "#00bcd4"),
+    ("Asetek", "#ff4081"),
+]
+
 
 def seed_competitors(conn):
-    """Initialize competitor list if empty."""
-    existing = conn.execute("SELECT COUNT(*) FROM competitors").fetchone()[0]
-    if existing > 0:
-        return
-    brands = [
-        ("Fanatec", "#f5a623"),
-        ("Simagic", "#00c2ff"),
-        ("Thrustmaster", "#e53935"),
-        ("PXN", "#7c4dff"),
-        ("WINCTRL", "#00e676"),
-        ("VIRPIL", "#ff6d00"),
-    ]
-    conn.executemany("INSERT INTO competitors (name, color) VALUES (?,?)", brands)
+    """Ensure the competitor list contains every known brand (idempotent).
+
+    Runs on every startup / fill so newly added brands are backfilled into an
+    existing DB without requiring a fresh wipe.
+    """
+    for name, color in _COMPETITOR_BRANDS:
+        conn.execute(
+            "INSERT OR IGNORE INTO competitors (name, color) VALUES (?,?)",
+            (name, color)
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -254,14 +270,7 @@ def _insert_weekly_report(week_start_str, week_end_str, v, data_source="mock"):
         return rid
 
 
-_DEFAULT_COMPETITOR_COLORS = {
-    "Fanatec": "#f5a623",
-    "Simagic": "#00c2ff",
-    "Thrustmaster": "#e53935",
-    "PXN": "#7c4dff",
-    "WINCTRL": "#00e676",
-    "VIRPIL": "#ff6d00",
-}
+_DEFAULT_COMPETITOR_COLORS = dict(_COMPETITOR_BRANDS)
 
 
 def _insert_competitor_data(conn, week_start, week_end, data_dict, summary,
@@ -758,18 +767,8 @@ def ensure_current_competitor_data(week_start, week_end):
     Tries the real-data crawler first; falls back to mock on failure.
     """
     with db_conn() as conn:
-        # Ensure competitor list exists
-        existing = conn.execute("SELECT COUNT(*) FROM competitors").fetchone()[0]
-        if existing == 0:
-            brands = [
-                ("Fanatec", "#f5a623"),
-                ("Simagic", "#00c2ff"),
-                ("Thrustmaster", "#e53935"),
-                ("PXN", "#7c4dff"),
-                ("WINCTRL", "#00e676"),
-                ("VIRPIL", "#ff6d00"),
-            ]
-            conn.executemany("INSERT INTO competitors (name, color) VALUES (?,?)", brands)
+        # Ensure every known competitor exists (idempotent — backfills new brands)
+        seed_competitors(conn)
 
         # Check if this week's data already exists
         cnt = conn.execute(
