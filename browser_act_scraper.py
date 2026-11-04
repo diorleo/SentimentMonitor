@@ -727,6 +727,7 @@ def compile_moza_report(week_start, week_end):
     all_news = []
     seen_titles = set()
     active_sources = set()
+    source_counts = {}  # source name -> mention count
 
     # --- 1. Google News (direct first, BrowserAct fallback) ---
     for query in MOZA_QUERIES:
@@ -737,6 +738,7 @@ def compile_moza_report(week_start, week_end):
                 seen_titles.add(title)
                 all_news.append(item)
                 active_sources.add("Google News")
+                source_counts["Google News"] = source_counts.get("Google News", 0) + 1
         time.sleep(1)
 
     # --- 2. Bing News (via direct requests) ---
@@ -748,6 +750,7 @@ def compile_moza_report(week_start, week_end):
                 seen_titles.add(title)
                 all_news.append(item)
                 active_sources.add("Bing News")
+                source_counts["Bing News"] = source_counts.get("Bing News", 0) + 1
         time.sleep(0.5)
 
     # --- 3. Sim Racing news sites ---
@@ -757,7 +760,9 @@ def compile_moza_report(week_start, week_end):
         if title not in seen_titles:
             seen_titles.add(title)
             all_news.append(item)
-            active_sources.add(item.get("source", "Sim Racing News"))
+            src = item.get("source", "Sim Racing News")
+            active_sources.add(src)
+            source_counts[src] = source_counts.get(src, 0) + 1
 
     # --- 4. Reddit RSS (via BrowserAct) ---
     reddit_items = crawl_reddit_rss("MOZA", days=7)
@@ -767,6 +772,7 @@ def compile_moza_report(week_start, week_end):
             seen_titles.add(title)
             all_news.append(item)
             active_sources.add("Reddit")
+            source_counts["Reddit"] = source_counts.get("Reddit", 0) + 1
 
     if not all_news:
         logger.warning("No MOZA news found from any source")
@@ -925,6 +931,7 @@ def compile_moza_report(week_start, week_end):
         "risks": risks,
         "sentiments": samples,
         "actions": actions,
+        "sources": source_counts,
     }
 
 

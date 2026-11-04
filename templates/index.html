@@ -630,10 +630,10 @@
   </div>
 
   <div class="panel" style="margin-bottom:20px;">
-    <h3>🔗 观点来源分布 <span class="count-pill" id="srcPill">--</span></h3>
+    <h3>🔗 <span id="srcTitle">提及来源分布</span> <span class="count-pill" id="srcPill">--</span></h3>
     <div class="src-list" id="srcList"></div>
-    <p style="font-size:11px;color:var(--text-muted);margin-top:12px;">
-      说明：该分布基于本期「代表性观点」样本的采集渠道统计，反映讨论热度集中的来源，而非全部提及的完整来源。
+    <p style="font-size:11px;color:var(--text-muted);margin-top:12px;" id="srcNote">
+      说明：该分布基于本期全部提及的来源统计。
     </p>
   </div>
 
@@ -956,7 +956,7 @@ function renderMozaReport(report) {
   setText("actionPill", actions.length ? actions.length + " 条" : "0 条");
 
   // ---- Source breakdown ----
-  renderSourceBreakdown(sentiments, risks);
+  renderSourceBreakdown(r);
 
   // ---- Week range / badges ----
   const range = (r.week_start || "--") + " ~ " + (r.week_end || "--");
@@ -989,17 +989,35 @@ function friendlyTime(s) {
   return m ? m[2] + "-" + m[3] + " " + m[4] + ":" + m[5] : s;
 }
 
-function renderSourceBreakdown(sentiments, risks) {
+function renderSourceBreakdown(r) {
   const counts = {};
-  const bump = (s) => { const k = (s || "").trim(); if (k) counts[k] = (counts[k] || 0) + 1; };
-  sentiments.forEach((s) => bump(s.source));
-  risks.forEach((r) => { if (r.source && r.source !== "多渠道") bump(r.source); });
+  // Prefer the real per-mention source counts recorded by the crawler; fall
+  // back to aggregating sentiment-sample + risk sources for older weeks.
+  const realSrc = r && r.sources && typeof r.sources === "object" && !Array.isArray(r.sources)
+    ? r.sources : null;
+  const usingReal = !!realSrc && Object.keys(realSrc).length > 0;
+
+  if (usingReal) {
+    Object.entries(realSrc).forEach(([name, n]) => {
+      const v = Number(n) || 0;
+      if (v > 0) counts[name] = v;
+    });
+  } else {
+    const bump = (s) => { const k = (s || "").trim(); if (k) counts[k] = (counts[k] || 0) + 1; };
+    (r && r.sentiments || []).forEach((s) => bump(s.source));
+    (r && r.risks || []).forEach((x) => { if (x.source && x.source !== "多渠道") bump(x.source); });
+  }
 
   const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
   const total = entries.reduce((acc, [, n]) => acc + n, 0);
   const max = entries.length ? entries[0][1] : 1;
   const wrap = byId("srcList");
   if (!wrap) return;
+
+  setText("srcTitle", usingReal ? "提及来源分布" : "观点来源分布");
+  setText("srcNote", usingReal
+    ? "说明：该分布基于本期全部 " + fmt(total) + " 条提及的来源统计，反映舆情热度集中的渠道。"
+    : "说明：本期未记录逐条提及来源，此分布基于「代表性观点」样本的采集渠道统计，仅供参考。");
 
   if (!entries.length) {
     wrap.innerHTML = emptyState("🔍", "本期条目未附带渠道标签，暂无来源分布。");

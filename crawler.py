@@ -650,6 +650,7 @@ def compile_moza_weekly_report(week_start, week_end):
     all_posts = []
     all_news = []
     sources = set()
+    source_counts = {}  # source name -> mention count (for the source-distribution panel)
     crawl_start = time.time()
 
     # --- Reddit ---
@@ -657,6 +658,7 @@ def compile_moza_weekly_report(week_start, week_end):
     if posts:
         all_posts.extend(posts)
         sources.add("Reddit")
+        source_counts["Reddit"] = source_counts.get("Reddit", 0) + len(posts)
     time.sleep(REDDIT_DELAY)
 
     # --- Google News ---
@@ -664,6 +666,7 @@ def compile_moza_weekly_report(week_start, week_end):
     if news:
         all_news.extend(news)
         sources.add("Google News")
+        source_counts["Google News"] = source_counts.get("Google News", 0) + len(news)
     time.sleep(NEWS_DELAY)
 
     # --- Bing News ---
@@ -672,6 +675,7 @@ def compile_moza_weekly_report(week_start, week_end):
         if bing_news:
             all_news.extend(bing_news)
             sources.add("Bing News")
+            source_counts["Bing News"] = source_counts.get("Bing News", 0) + len(bing_news)
         time.sleep(0.5)
 
     # --- Sim Racing news sites ---
@@ -680,7 +684,9 @@ def compile_moza_weekly_report(week_start, week_end):
         if sr_news:
             all_news.extend(sr_news)
             for item in sr_news:
-                sources.add(item.get("source", "Sim Racing News"))
+                src = item.get("source", "Sim Racing News")
+                sources.add(src)
+                source_counts[src] = source_counts.get(src, 0) + 1
 
     total_items = len(all_posts) + len(all_news)
     if total_items == 0:
@@ -723,6 +729,7 @@ def compile_moza_weekly_report(week_start, week_end):
         "risks": risks,
         "sentiments": samples,
         "actions": actions,
+        "sources": source_counts,
     }
 
 

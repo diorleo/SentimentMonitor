@@ -71,6 +71,7 @@ def init_db():
                 negative_pct  REAL DEFAULT 0,
                 raw_data      TEXT,
                 data_source   TEXT DEFAULT 'mock',
+                sources       TEXT,
                 created_at    TEXT DEFAULT (datetime('now','localtime')),
                 UNIQUE(week_start, week_end)
             );
@@ -159,6 +160,12 @@ def init_db():
         except sqlite3.OperationalError:
             conn.execute("ALTER TABLE weekly_reports ADD COLUMN data_source TEXT DEFAULT 'mock'")
 
+        # Migration: add sources column (JSON source->count) if missing
+        try:
+            conn.execute("SELECT sources FROM weekly_reports LIMIT 1")
+        except sqlite3.OperationalError:
+            conn.execute("ALTER TABLE weekly_reports ADD COLUMN sources TEXT")
+
 
 def seed_competitors(conn):
     """Initialize competitor list if empty."""
@@ -179,6 +186,22 @@ def seed_competitors(conn):
 # ---------------------------------------------------------------------------
 # DB insertion helpers (shared by mock generator and real crawler)
 # ---------------------------------------------------------------------------
+def _sources_to_json(sources):
+    """Serialize a source->count mapping to a JSON string for storage.
+
+    Accepts a dict ({"TraxionGG": 3, ...}) or an already-serialised string.
+    Returns None when empty so the column stays NULL rather than "{}".
+    """
+    if not sources:
+        return None
+    if isinstance(sources, str):
+        return sources
+    try:
+        return json.dumps(sources, ensure_ascii=False)
+    except (TypeError, ValueError):
+        return None
+
+
 def _insert_weekly_report(week_start_str, week_end_str, v, data_source="mock"):
     """Insert a weekly report and all related sub-records into the DB.
     *v* must have keys: summary, mention_count, change, pos, neu, neg,
@@ -198,11 +221,13 @@ def _insert_weekly_report(week_start_str, week_end_str, v, data_source="mock"):
         cursor = conn.execute(
             """INSERT INTO weekly_reports
                (week_start, week_end, overall_summary, mention_count,
-                mention_change, positive_pct, neutral_pct, negative_pct, data_source)
-               VALUES (?,?,?,?,?,?,?,?,?)""",
+                mention_change, positive_pct, neutral_pct, negative_pct,
+                data_source, sources)
+               VALUES (?,?,?,?,?,?,?,?,?,?)""",
             (week_start_str, week_end_str, v["summary"],
              v["mention_count"], v["change"],
-             v["pos"], v["neu"], v["neg"], data_source)
+             v["pos"], v["neu"], v["neg"], data_source,
+             _sources_to_json(v.get("sources")))
         )
         rid = cursor.lastrowid
 
@@ -322,22 +347,26 @@ def _upsert_weekly_report(conn, data):
         conn.execute(
             """UPDATE weekly_reports SET
                overall_summary=?, mention_count=?, mention_change=?,
-               positive_pct=?, neutral_pct=?, negative_pct=?, data_source=?
+               positive_pct=?, neutral_pct=?, negative_pct=?, data_source=?,
+               sources=?
                WHERE id=?""",
             (data.get("overall_summary", ""), data.get("mention_count", 0),
              data.get("mention_change", 0), data.get("positive_pct", 0),
-             data.get("neutral_pct", 0), data.get("negative_pct", 0), src, rid)
+             data.get("neutral_pct", 0), data.get("negative_pct", 0), src,
+             _sources_to_json(data.get("sources")), rid)
         )
     else:
         cur = conn.execute(
             """INSERT INTO weekly_reports
                (week_start, week_end, overall_summary, mention_count,
-                mention_change, positive_pct, neutral_pct, negative_pct, data_source)
-               VALUES (?,?,?,?,?,?,?,?,?)""",
+                mention_change, positive_pct, neutral_pct, negative_pct,
+                data_source, sources)
+               VALUES (?,?,?,?,?,?,?,?,?,?)""",
             (data["week_start"], data["week_end"], data.get("overall_summary", ""),
              data.get("mention_count", 0), data.get("mention_change", 0),
              data.get("positive_pct", 0), data.get("neutral_pct", 0),
-             data.get("negative_pct", 0), src)
+             data.get("negative_pct", 0), src,
+             _sources_to_json(data.get("sources")))
         )
         rid = cur.lastrowid
 
@@ -876,8 +905,15 @@ def api_report_detail(report_id):
             "SELECT * FROM action_items WHERE report_id=?", (report_id,)
         ).fetchall()
 
+    rep = dict(report)
+    if rep.get("sources"):
+        try:
+            rep["sources"] = json.loads(rep["sources"])
+        except (ValueError, TypeError):
+            rep["sources"] = None
+
     return jsonify({
-        "report": dict(report),
+        "report": rep,
         "topics": [dict(t) for t in topics],
         "risks": [dict(r) for r in risks],
         "sentiments": [dict(s) for s in sentiments],
