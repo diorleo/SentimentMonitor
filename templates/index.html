@@ -23,9 +23,68 @@
     --neutral: #5c6bc0;
     --negative: #ff5252;
     --shadow: 0 4px 24px rgba(0,0,0,0.3);
+    /* surface layers (low-alpha fills) */
+    --surface: rgba(255,255,255,0.03);
+    --surface-hover: rgba(255,255,255,0.05);
+    --hairline: rgba(255,255,255,0.04);
+    --surface-strong: rgba(255,255,255,0.06);
+    /* header + banners */
+    --header-bg: linear-gradient(135deg, #1a1d2e 0%, #0d1525 100%);
+    --banner-bg: linear-gradient(135deg, rgba(0,194,255,0.08), rgba(0,194,255,0.02));
+    --banner-border: rgba(0,194,255,0.2);
+    --banner-text: #b8bfdc;
+    --comp-banner-bg: linear-gradient(135deg, rgba(124,77,255,0.08), rgba(124,77,255,0.02));
+    --comp-banner-border: rgba(124,77,255,0.2);
+    /* chart theme */
+    --chart-tick: #8890b5;
+    --chart-grid: rgba(42,47,69,0.4);
+    --chart-border: #2a2f45;
+    --tooltip-bg: #1a1d2e;
+    --tooltip-title: #e4e6f0;
+    --tooltip-body: #e4e6f0;
+    --tooltip-border: #2a2f45;
+    --chart-card-border: #1a1d2e;
+  }
+
+  /* ---- Light theme ---- */
+  [data-theme="light"] {
+    --bg: #f5f7fb;
+    --card: #ffffff;
+    --card-hover: #f0f4fb;
+    --border: #e4e8f1;
+    --text: #1a2333;
+    --text-muted: #64708a;
+    --accent: #0086d6;
+    --green: #0aa65c;
+    --yellow: #d99a00;
+    --red: #e0405a;
+    --positive: #00a882;
+    --neutral: #5c6bc0;
+    --negative: #e5505f;
+    --shadow: 0 4px 20px rgba(20,30,60,0.10);
+    --surface: rgba(20,30,60,0.03);
+    --surface-hover: rgba(20,30,60,0.05);
+    --hairline: rgba(20,30,60,0.06);
+    --surface-strong: rgba(20,30,60,0.08);
+    --header-bg: #ffffff;
+    --banner-bg: linear-gradient(135deg, rgba(0,134,214,0.06), rgba(0,134,214,0.015));
+    --banner-border: rgba(0,134,214,0.18);
+    --banner-text: #3c4a63;
+    --comp-banner-bg: linear-gradient(135deg, rgba(124,77,255,0.06), rgba(124,77,255,0.015));
+    --comp-banner-border: rgba(124,77,255,0.18);
+    --chart-tick: #64708a;
+    --chart-grid: rgba(20,30,60,0.08);
+    --chart-border: #e4e8f1;
+    --tooltip-bg: #ffffff;
+    --tooltip-title: #1a2333;
+    --tooltip-body: #1a2333;
+    --tooltip-border: #e4e8f1;
+    --chart-card-border: #ffffff;
   }
 
   * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html { scroll-behavior: smooth; }
 
   body {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans SC", sans-serif;
@@ -33,13 +92,14 @@
     color: var(--text);
     min-height: 100vh;
     line-height: 1.6;
+    transition: background .25s ease, color .25s ease;
   }
 
   /* ---- Header ---- */
   .header {
-    background: linear-gradient(135deg, #1a1d2e 0%, #0d1525 100%);
+    background: var(--header-bg);
     border-bottom: 1px solid var(--border);
-    padding: 20px 32px;
+    padding: 18px 32px;
     display: flex; align-items: center; justify-content: space-between;
     flex-wrap: wrap; gap: 12px;
     position: sticky; top: 0; z-index: 30;
@@ -50,7 +110,7 @@
     width: 40px; height: 40px;
     background: var(--accent); border-radius: 10px;
     display: flex; align-items: center; justify-content: center;
-    font-weight: 900; font-size: 18px; color: #000;
+    font-weight: 900; font-size: 18px; color: #fff;
     flex-shrink: 0;
   }
   .header-title h1 { font-size: 20px; font-weight: 700; }
@@ -64,11 +124,22 @@
   }
   .badge .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
   .badge .dot.err { background: var(--red); }
+  .badge .dot.warn { background: var(--yellow); }
+
+  .icon-btn {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 16px; width: 30px; height: 30px;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; color: var(--text-muted); font-size: 14px;
+    transition: .2s; flex-shrink: 0; line-height: 1;
+  }
+  .icon-btn:hover { color: var(--text); border-color: var(--accent); }
+  .icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
   /* ---- Overview strip ---- */
   .overview {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
     gap: 1px;
     background: var(--border);
     border-bottom: 1px solid var(--border);
@@ -84,13 +155,15 @@
   }
   .ov-item .ov-value { font-size: 17px; font-weight: 700; letter-spacing: -0.2px; }
   .ov-item .ov-value small { font-size: 11px; font-weight: 400; color: var(--text-muted); }
+  .ov-item .ov-value .val-pos { color: var(--positive); }
+  .ov-item .ov-value .val-neg { color: var(--negative); }
 
   /* ---- Tab Nav ---- */
   .tab-nav {
     display: flex; gap: 0;
     border-bottom: 2px solid var(--border);
     background: var(--card);
-    position: sticky; top: 81px; z-index: 20;
+    position: sticky; top: 73px; z-index: 20;
   }
   .tab-btn {
     flex: 1; max-width: 280px;
@@ -136,6 +209,21 @@
   }
   .btn-ghost:hover { color: var(--text); border-color: var(--accent); }
 
+  /* segmented range filter */
+  .seg {
+    display: inline-flex; border: 1px solid var(--border);
+    border-radius: 8px; overflow: hidden;
+  }
+  .seg button {
+    background: transparent; color: var(--text-muted);
+    border: none; padding: 7px 12px; font-size: 12px; cursor: pointer;
+    font-family: inherit; transition: .15s;
+    border-right: 1px solid var(--border);
+  }
+  .seg button:last-child { border-right: none; }
+  .seg button:hover { color: var(--text); }
+  .seg button.active { background: var(--accent); color: #fff; font-weight: 600; }
+
   .src-badge {
     font-size: 11px; padding: 4px 10px; border-radius: 12px;
     border: 1px solid var(--border); color: var(--text-muted);
@@ -144,16 +232,21 @@
   .src-badge.real { color: var(--green); border-color: rgba(0,230,118,0.35); background: rgba(0,230,118,0.08); }
   .src-badge.mock { color: var(--yellow); border-color: rgba(255,214,0,0.35); background: rgba(255,214,0,0.08); }
   .src-badge.backfill { color: #b388ff; border-color: rgba(179,136,255,0.35); background: rgba(179,136,255,0.08); }
+  [data-theme="light"] .src-badge.real { color: #0aa65c; }
+  [data-theme="light"] .src-badge.mock { color: #b38600; }
+  [data-theme="light"] .src-badge.backfill { color: #7c4dff; }
   .src-note {
     font-size: 11px; color: var(--yellow); margin-bottom: 14px;
     display: none; line-height: 1.6;
   }
+  [data-theme="light"] .src-note { color: #b38600; }
   .src-note.info { color: #b388ff; }
+  [data-theme="light"] .src-note.info { color: #7c4dff; }
 
   /* ---- KPI Cards ---- */
   .kpi-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
     gap: 14px;
     margin-bottom: 20px;
   }
@@ -164,10 +257,12 @@
   .kpi-card:hover { background: var(--card-hover); box-shadow: var(--shadow); }
   .kpi-card .kpi-label { font-size: 12px; color: var(--text-muted); margin-bottom: 4px; }
   .kpi-card .kpi-value { font-size: 28px; font-weight: 800; letter-spacing: -0.5px; }
+  .kpi-card .kpi-value.sm { font-size: 22px; }
   .kpi-card .kpi-change { font-size: 12px; margin-top: 3px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
   .kpi-change.up { color: var(--positive); }
   .kpi-change.down { color: var(--negative); }
   .kpi-change.neutral { color: var(--text-muted); }
+  .kpi-change .gain { font-size: 11px; }
 
   /* ---- Panels ---- */
   .panel-grid {
@@ -188,20 +283,22 @@
   }
   .panel h3 .count-pill {
     margin-left: auto; font-size: 10px; font-weight: 600;
-    color: var(--text-muted); background: rgba(255,255,255,0.05);
+    color: var(--text-muted); background: var(--surface);
     border: 1px solid var(--border); border-radius: 10px;
     padding: 1px 8px;
   }
   .chart-wrap { position: relative; height: 260px; max-height: 260px; }
+  .chart-wrap.tall { height: 300px; max-height: 300px; }
   .chart-wrap canvas { width: 100% !important; height: 100% !important; }
+  .chart-hint { font-size: 11px; color: var(--text-muted); text-align: center; margin-top: 8px; }
 
   /* ---- Topic Cards ---- */
   .topic-list { display: flex; flex-direction: column; gap: 10px; }
   .topic-card {
-    background: rgba(255,255,255,0.03); border: 1px solid var(--border);
+    background: var(--surface); border: 1px solid var(--border);
     border-radius: 10px; padding: 12px 15px; transition: background .2s;
   }
-  .topic-card:hover { background: rgba(255,255,255,0.05); }
+  .topic-card:hover { background: var(--surface-hover); }
   .topic-head { display: flex; align-items: flex-start; gap: 7px; }
   .topic-rank {
     display: inline-flex; align-items: center; justify-content: center;
@@ -237,7 +334,7 @@
     display: flex; align-items: flex-start; gap: 9px;
     padding: 10px 13px; border-radius: 10px;
     border: 1px solid var(--border); font-size: 12px;
-    background: rgba(255,255,255,0.02);
+    background: var(--surface);
   }
   .sentiment-emoji { font-size: 16px; flex-shrink: 0; line-height: 1.3; }
   .sentiment-source { color: var(--text-muted); font-size: 10px; margin-top: 2px; }
@@ -250,7 +347,7 @@
   }
   .action-num {
     flex-shrink: 0; width: 20px; height: 20px; border-radius: 50%;
-    background: var(--accent); color: #000; font-size: 10px;
+    background: var(--accent); color: #fff; font-size: 10px;
     font-weight: 700; display: flex; align-items: center; justify-content: center;
     margin-top: 1px;
   }
@@ -265,34 +362,34 @@
   .src-row-name { color: var(--text); }
   .src-row-val { color: var(--text-muted); font-size: 11px; white-space: nowrap; }
   .src-bar {
-    height: 6px; border-radius: 3px; background: rgba(255,255,255,0.06);
+    height: 6px; border-radius: 3px; background: var(--surface-strong);
     overflow: hidden;
   }
   .src-bar-fill {
     height: 100%; border-radius: 3px;
-    background: linear-gradient(90deg, rgba(0,194,255,0.9), rgba(0,194,255,0.45));
+    background: linear-gradient(90deg, var(--accent), rgba(0,194,255,0.45));
     transition: width .5s ease;
   }
 
   /* ---- Summary Banner ---- */
   .summary-banner {
-    background: linear-gradient(135deg, rgba(0,194,255,0.08), rgba(0,194,255,0.02));
-    border: 1px solid rgba(0,194,255,0.2); border-radius: 12px;
+    background: var(--banner-bg);
+    border: 1px solid var(--banner-border); border-radius: 12px;
     padding: 18px 22px; margin-bottom: 20px;
   }
   .summary-banner h3 { font-size: 14px; font-weight: 600; margin-bottom: 6px; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
   .summary-banner h3 .range { font-size: 12px; color: var(--text-muted); font-weight: 400; margin-left: auto; }
-  .summary-banner p { font-size: 13px; color: #b8bfdc; line-height: 1.75; }
+  .summary-banner p { font-size: 13px; color: var(--banner-text); line-height: 1.75; }
 
   /* ====== COMPETITOR TAB ====== */
   .comp-summary-banner {
-    background: linear-gradient(135deg, rgba(124,77,255,0.08), rgba(124,77,255,0.02));
-    border: 1px solid rgba(124,77,255,0.2); border-radius: 12px;
+    background: var(--comp-banner-bg);
+    border: 1px solid var(--comp-banner-border); border-radius: 12px;
     padding: 18px 22px; margin-bottom: 20px;
   }
   .comp-summary-banner h3 { font-size: 14px; font-weight: 600; margin-bottom: 6px; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
   .comp-summary-banner h3 .range { font-size: 12px; color: var(--text-muted); font-weight: 400; margin-left: auto; }
-  .comp-summary-banner p { font-size: 13px; color: #b8bfdc; line-height: 1.75; }
+  .comp-summary-banner p { font-size: 13px; color: var(--banner-text); line-height: 1.75; }
 
   .comp-grid {
     display: grid;
@@ -331,7 +428,7 @@
   .comp-section-title .cat-icon { font-size: 13px; }
   .comp-item {
     display: flex; align-items: flex-start; gap: 7px;
-    padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,0.04);
+    padding: 7px 0; border-bottom: 1px solid var(--hairline);
     font-size: 12px; line-height: 1.55;
   }
   .comp-item:last-child { border-bottom: none; }
@@ -354,18 +451,24 @@
     color: var(--text-muted); font-size: 12px; line-height: 1.7;
   }
   .empty-state .es-icon { font-size: 24px; display: block; margin-bottom: 6px; opacity: .6; }
-  .skeleton {
-    color: var(--text-muted); font-size: 12px;
-    padding: 22px 0; text-align: center;
+
+  /* Skeleton shimmer */
+  .skel {
+    position: relative; overflow: hidden;
+    background: var(--surface-strong); border-radius: 6px;
+    display: inline-block; vertical-align: middle;
   }
-  .skeleton::after {
-    content: "";
-    display: inline-block; width: 12px; height: 12px;
-    margin-left: 7px; vertical-align: -2px;
-    border: 2px solid var(--border); border-top-color: var(--accent);
-    border-radius: 50%; animation: spin .7s linear infinite;
+  .skel::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(90deg, transparent, var(--surface), transparent);
+    animation: shimmer 1.4s infinite;
   }
-  @keyframes spin { to { transform: rotate(360deg); } }
+  .skel.block { display: block; }
+  .skel.line { height: 12px; margin: 6px 0; }
+  .skel.w40 { width: 40%; } .skel.w60 { width: 60%; } .skel.w80 { width: 80%; } .skel.w90 { width: 90%; } .skel.w100 { width: 100%; }
+  .skel.title { height: 20px; width: 42%; margin-bottom: 12px; }
+  .skel.num { height: 30px; width: 56px; margin-bottom: 8px; }
+  @keyframes shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
 
   /* ---- Responsive ---- */
   @media (max-width: 900px) {
@@ -389,12 +492,12 @@
     text-align: center; padding: 22px; font-size: 11px; color: var(--text-muted);
     border-top: 1px solid var(--border); margin-top: 28px; line-height: 1.9;
   }
-  .footer strong { color: #a9b1d0; font-weight: 600; }
+  .footer strong { color: var(--text); font-weight: 600; opacity: .75; }
   .footer .foot-line { margin-top: 4px; opacity: .85; }
 
   @media print {
     body { background: #fff; color: #111; }
-    .header, .tab-nav { position: static; }
+    .header, .tab-nav, .icon-btn, .seg, .btn-ghost { display: none !important; }
     .tab-content { display: block !important; page-break-inside: avoid; }
     .panel, .kpi-card, .comp-card { break-inside: avoid; }
   }
@@ -414,16 +517,18 @@
   <div class="header-right">
     <div class="badge auto"><span class="dot" id="healthDot"></span> <span id="healthText">每周一 09:00 自动更新</span></div>
     <div class="badge" id="dataWeekBadge">数据周次: --</div>
+    <div class="badge" id="updatedAtBadge" title="最近一次数据更新时间">更新: --</div>
+    <button class="icon-btn" id="themeToggle" type="button" title="切换深色 / 浅色主题" aria-label="切换主题">🌙</button>
   </div>
 </header>
 
 <!-- ====== OVERVIEW STRIP ====== -->
 <div class="overview" id="overviewStrip">
-  <div class="ov-item"><span class="ov-label">当前查看周</span><span class="ov-value" id="ovWeek">--</span></div>
-  <div class="ov-item"><span class="ov-label">本周提及量</span><span class="ov-value" id="ovMentions">--</span></div>
+  <div class="ov-item"><span class="ov-label">所选周次</span><span class="ov-value" id="ovWeek">--</span></div>
+  <div class="ov-item"><span class="ov-label">所选周提及量</span><span class="ov-value" id="ovMentions">--</span></div>
+  <div class="ov-item"><span class="ov-label">情绪健康度</span><span class="ov-value" id="ovHealth">--</span></div>
   <div class="ov-item"><span class="ov-label">累计监控周数</span><span class="ov-value" id="ovWeeks">--</span></div>
-  <div class="ov-item"><span class="ov-label">竞品提及总量</span><span class="ov-value" id="ovComp">--</span></div>
-  <div class="ov-item"><span class="ov-label">数据来源渠道</span><span class="ov-value" id="ovSources">--</span></div>
+  <div class="ov-item"><span class="ov-label">竞品声量</span><span class="ov-value" id="ovComp">--</span></div>
 </div>
 
 <!-- ====== TAB NAV ====== -->
@@ -447,42 +552,59 @@
 
   <div class="summary-banner">
     <h3>📊 本期舆情综述 <span class="range" id="mozaWeekRange">--</span></h3>
-    <p id="summaryText">加载中...</p>
+    <p id="summaryText"><span class="skel block line w100"></span><span class="skel block line w90"></span><span class="skel block line w60"></span></p>
   </div>
 
   <div class="kpi-grid">
     <div class="kpi-card">
       <div class="kpi-label">本期提及量</div>
-      <div class="kpi-value" id="kpiMentions">--</div>
+      <div class="kpi-value" id="kpiMentions"><span class="skel num"></span></div>
       <div class="kpi-change neutral" id="kpiChange"><span>--</span></div>
     </div>
     <div class="kpi-card">
       <div class="kpi-label">正面情绪占比</div>
-      <div class="kpi-value" style="color:var(--positive)" id="kpiPositive">--%</div>
+      <div class="kpi-value" style="color:var(--positive)" id="kpiPositive"><span class="skel num"></span></div>
       <div class="kpi-change neutral">中性 <span id="kpiNeutralText">--</span>% · 负面 <span id="kpiNegativeText">--</span>%</div>
     </div>
     <div class="kpi-card">
+      <div class="kpi-label">情绪健康度（净得分）</div>
+      <div class="kpi-value" id="kpiNetSentiment"><span class="skel num"></span></div>
+      <div class="kpi-change neutral" id="kpiNetLabel">正面% − 负面%</div>
+    </div>
+    <div class="kpi-card">
       <div class="kpi-label">高热度话题</div>
-      <div class="kpi-value" id="kpiTopics">--</div>
+      <div class="kpi-value" id="kpiTopics"><span class="skel num"></span></div>
       <div class="kpi-change neutral">本期讨论热点数</div>
     </div>
     <div class="kpi-card">
       <div class="kpi-label">风险预警</div>
-      <div class="kpi-value" id="kpiRisks">--</div>
+      <div class="kpi-value" id="kpiRisks"><span class="skel num"></span></div>
       <div class="kpi-change neutral" id="kpiRiskLevel">待评估</div>
     </div>
   </div>
 
   <div class="panel-grid">
     <div class="panel">
-      <h3>📈 提及量趋势 <span class="count-pill" id="trendPill">--</span></h3>
+      <h3>📈 提及量趋势 <span class="count-pill" id="trendPill">--</span>
+        <span class="seg" id="rangeFilter" style="margin-left:10px;">
+          <button type="button" data-range="all" class="active">全部</button>
+          <button type="button" data-range="4">近4周</button>
+          <button type="button" data-range="8">近8周</button>
+        </span>
+      </h3>
       <div class="chart-wrap"><canvas id="trendChart"></canvas></div>
-      <p id="trendHint" style="font-size:11px;color:var(--text-muted);text-align:center;margin-top:8px;"></p>
+      <p class="chart-hint" id="trendHint"></p>
     </div>
     <div class="panel">
       <h3>😊 情绪分布</h3>
       <div class="chart-wrap"><canvas id="sentimentChart"></canvas></div>
     </div>
+  </div>
+
+  <div class="panel" style="margin-bottom:20px;">
+    <h3>📉 情绪结构趋势（占比演化）</h3>
+    <div class="chart-wrap tall"><canvas id="sentTrendChart"></canvas></div>
+    <p class="chart-hint" id="sentTrendHint"></p>
   </div>
 
   <div class="panel-grid even">
@@ -508,10 +630,10 @@
   </div>
 
   <div class="panel" style="margin-bottom:20px;">
-    <h3>🔗 数据来源分布 <span class="count-pill" id="srcPill">--</span></h3>
+    <h3>🔗 观点来源分布 <span class="count-pill" id="srcPill">--</span></h3>
     <div class="src-list" id="srcList"></div>
     <p style="font-size:11px;color:var(--text-muted);margin-top:12px;">
-      说明：来源分布基于本期抓取到的提及条目统计，用于判断舆情热度集中在哪些渠道。
+      说明：该分布基于本期「代表性观点」样本的采集渠道统计，反映讨论热度集中的来源，而非全部提及的完整来源。
     </p>
   </div>
 
@@ -524,7 +646,7 @@
 
   <div class="comp-summary-banner" id="compSummaryBanner">
     <h3>📋 竞争格局速览 <span class="range" id="compWeekRange">--</span></h3>
-    <p id="compSummaryText">加载中...</p>
+    <p id="compSummaryText"><span class="skel block line w100"></span><span class="skel block line w90"></span></p>
   </div>
 
   <div class="control-bar">
@@ -535,10 +657,17 @@
     <button class="btn-ghost" id="btnCompLatest" type="button">跳至最新周</button>
   </div>
 
-  <div class="panel" style="margin-bottom:18px;">
-    <h3>📈 竞品提及量趋势</h3>
-    <div class="chart-wrap" style="height:280px;"><canvas id="compTrendChart"></canvas></div>
-    <p id="compTrendHint" style="font-size:11px;color:var(--text-muted);text-align:center;margin-top:8px;"></p>
+  <div class="panel-grid">
+    <div class="panel">
+      <h3>📈 竞品提及量趋势</h3>
+      <div class="chart-wrap"><canvas id="compTrendChart"></canvas></div>
+      <p class="chart-hint" id="compTrendHint"></p>
+    </div>
+    <div class="panel">
+      <h3>📊 声量份额（Share of Voice）</h3>
+      <div class="chart-wrap"><canvas id="sovChart"></canvas></div>
+      <p class="chart-hint" id="sovHint"></p>
+    </div>
   </div>
 
   <div class="kpi-grid" id="compKpiGrid"></div>
@@ -549,7 +678,7 @@
 </div>
 
 <div class="footer">
-  <div><strong>MOZA Brand Sentiment &amp; Competitor Monitor</strong> · 数据来源: Google News / Bing News / Reddit / TraxionGG / GTPlanet / SimRacing604 / BoxThisLap / iRacing / Studio-397 / SimRacingSetup · 每周自动更新</div>
+  <div><strong>MOZA Brand Sentiment &amp; Competitor Monitor</strong> · 数据来源: Google News / Bing News / Reddit / TraxionGG / GTPlanet / SimRacing604 / BoxThisLap / iRacing / Studio-397 / SimRacingSetup · 每周一 09:00 自动更新</div>
   <div class="foot-line">数据口径：仅统计本周（周一至周日）内抓取到的公开提及；「回填」为历史执行记录还原（仅计数与情感分布，无条目明细）；「示例」为预置占位数据，不代表真实舆情。</div>
 </div>
 
@@ -562,9 +691,12 @@
    ========================================================================= */
 let history = [];             // weekly MOZA series, oldest -> newest
 let currentReportId = null;   // report currently displayed on the MOZA tab
-let latestReportId = null;    // newest week, for the "jump to latest" button
-let trendChart = null, sentimentChart = null, compTrendChart = null;
+let currentReport = null;
+let latestReportId = null;
+let trendChart = null, sentimentChart = null, sentTrendChart = null;
+let compTrendChart = null, sovChart = null;
 let compData = [], compSummary = "", compHistory = [], compLatestWeek = null;
+let trendRange = "all";       // trend chart window filter
 
 /* =========================================================================
    Small helpers
@@ -574,55 +706,86 @@ const byId = (id) => document.getElementById(id);
 
 const fmt = (n) => (n != null && !Number.isNaN(Number(n))) ? Number(n).toLocaleString() : "--";
 
-/** Escape untrusted text before inserting via innerHTML.
- *  Crawled page content routinely contains <, >, &, quotes and stray tags;
- *  without this a single "<script>" in a Reddit title can break the whole DOM. */
 function esc(v) {
   if (v == null) return "";
   return String(v)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 const arrow = (v) => (v > 0 ? "↑" : v < 0 ? "↓" : "→");
-/** Directional colour for a mention-count change.
- *  Convention here is volume-based (more mentions = good for a brand),
- *  so an increase is green and a decrease is red — see the note in the
- *  KPI card tooltip so the meaning is explicit. */
 const dirCls = (v) => (v > 0 ? "up" : v < 0 ? "down" : "neutral");
 
 const num = (v) => (v == null ? null : Number(v));
 const pct1 = (v) => (v == null ? "--" : Number(v).toFixed(1));
 
-/* Provenance of each stored week. */
 const SOURCE_META = {
   real:     { label: "真实数据", short: "真实", color: "#00c2ff", tip: "本期由爬虫实时抓取入库" },
-  backfill: { label: "回填数据", short: "回填", color: "#b388ff", tip: "由历史执行记录回填（周次边界按运行日期推断，仅计数与情感分布）" },
+  backfill: { label: "回填数据", short: "回填", color: "#b388ff", tip: "由历史执行记录回填（仅计数与情感分布）" },
   mock:     { label: "示例数据", short: "示例", color: "#ffd600", tip: "预置示例数据，非真实抓取" },
 };
 const srcOf = (h) => (h && SOURCE_META[h.data_source] ? h.data_source : "real");
 const srcColor = (h) => SOURCE_META[srcOf(h)].color;
 
-/** Format YYYY-MM-DD as "MM/DD". */
 const md = (d) => (d && d.length >= 10 ? d.slice(5, 7) + "/" + d.slice(8, 10) : d || "--");
 
 function setText(id, txt) {
   const el = byId(id);
   if (el) el.textContent = txt;
 }
-
 function emptyState(icon, text) {
   return '<div class="empty-state"><span class="es-icon">' + icon + "</span>" + esc(text) + "</div>";
 }
-
-function setHealth(ok, text) {
+function setHealth(state, text) {
   const dot = byId("healthDot");
   const label = byId("healthText");
-  if (dot) dot.className = "dot" + (ok ? "" : " err");
+  if (dot) dot.className = "dot" + (state === "ok" ? "" : state === "err" ? " err" : " warn");
   if (label) label.textContent = text;
+}
+
+/* =========================================================================
+   Theme switching
+   ========================================================================= */
+const CHART_THEMES = {
+  dark: {
+    tick: "#8890b5", grid: "rgba(42,47,69,0.4)", border: "#2a2f45",
+    tooltipBg: "#1a1d2e", tooltipTitle: "#e4e6f0", tooltipBody: "#e4e6f0",
+    tooltipBorder: "#2a2f45", cardBorder: "#1a1d2e", totalLine: "#8890b5",
+  },
+  light: {
+    tick: "#64708a", grid: "rgba(20,30,60,0.08)", border: "#e4e8f1",
+    tooltipBg: "#ffffff", tooltipTitle: "#1a2333", tooltipBody: "#1a2333",
+    tooltipBorder: "#e4e8f1", cardBorder: "#ffffff", totalLine: "#94a0b8",
+  },
+};
+function chartTheme() {
+  return document.documentElement.getAttribute("data-theme") === "light" ? CHART_THEMES.light : CHART_THEMES.dark;
+}
+
+function applyTheme(theme, persist) {
+  document.documentElement.setAttribute("data-theme", theme);
+  if (persist !== false) {
+    try { localStorage.setItem("moza-theme", theme); } catch (e) {}
+  }
+  const btn = byId("themeToggle");
+  if (btn) btn.textContent = theme === "light" ? "☀️" : "🌙";
+  refreshAllCharts();
+}
+
+function initTheme() {
+  let saved = null;
+  try { saved = localStorage.getItem("moza-theme"); } catch (e) {}
+  applyTheme(saved === "light" ? "light" : "dark", false);
+}
+
+function refreshAllCharts() {
+  if (currentReportId != null) {
+    updateTrendChart();
+    refreshSentimentChart();
+    renderSentTrendChart();
+  }
+  renderCompetitorTrend();
+  renderSovChart();
 }
 
 /* =========================================================================
@@ -637,12 +800,13 @@ function activateTab(name) {
   document.querySelectorAll(".tab-content").forEach((c) => {
     c.classList.toggle("active", c.id === "tab-" + name);
   });
-  // Charts drawn while a panel is display:none get a 0x0 canvas; redraw on show.
   if (name === "moza") {
     if (currentReportId != null) updateTrendChart();
     refreshSentimentChart();
+    renderSentTrendChart();
   } else {
     renderCompetitorTrend();
+    renderSovChart();
   }
 }
 
@@ -651,22 +815,61 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
 });
 
 /* =========================================================================
+   Time-range filter
+   ========================================================================= */
+function filteredHistory() {
+  if (trendRange === "all") return history;
+  const n = Number(trendRange);
+  return history.slice(-n);
+}
+
+function bindRangeFilter() {
+  const seg = byId("rangeFilter");
+  if (!seg) return;
+  seg.querySelectorAll("button").forEach((b) => {
+    b.addEventListener("click", () => {
+      seg.querySelectorAll("button").forEach((x) => x.classList.remove("active"));
+      b.classList.add("active");
+      trendRange = b.dataset.range;
+      updateTrendChart();
+      renderSentTrendChart();
+    });
+  });
+}
+
+/* =========================================================================
    MOZA tab rendering
    ========================================================================= */
-let currentReport = null;
-
 function renderMozaReport(report) {
   currentReport = report;
   currentReportId = report.id;
   const r = report;
-
-  const src = SOURCE_META[r.data_source] ? r.data_source : "real";
 
   setText("summaryText", r.overall_summary || "本期暂无综述文本。");
   setText("kpiMentions", fmt(r.mention_count));
   setText("kpiPositive", pct1(r.positive_pct) + "%");
   setText("kpiNeutralText", pct1(r.neutral_pct));
   setText("kpiNegativeText", pct1(r.negative_pct));
+
+  // ---- Net sentiment score = positive% - negative% ----
+  const net = (num(r.positive_pct) || 0) - (num(r.negative_pct) || 0);
+  const netEl = byId("kpiNetSentiment");
+  const netLabel = byId("kpiNetLabel");
+  const netHealthEl = byId("ovHealth");
+  if (netEl) {
+    netEl.textContent = (net > 0 ? "+" : "") + net.toFixed(0);
+    netEl.style.color = net >= 20 ? "var(--positive)" : net <= -10 ? "var(--negative)" : "var(--yellow)";
+  }
+  const netWord = net >= 20 ? "健康" : net <= -10 ? "需警惕" : "中性偏稳";
+  if (netLabel) netLabel.innerHTML = net >= 20
+    ? '<span style="color:var(--positive)">🟢 舆情健康</span>'
+    : net <= -10
+      ? '<span style="color:var(--negative)">🔴 需警惕</span>'
+      : '<span style="color:var(--yellow)">🟡 中性偏稳</span>';
+  if (netHealthEl) {
+    netHealthEl.innerHTML = '<span class="' + (net >= 20 ? "val-pos" : net <= -10 ? "val-neg" : "") + '">' +
+      (net > 0 ? "+" : "") + net.toFixed(0) + '</span> <small>' + netWord + "</small>";
+  }
 
   // ---- Week-over-week change ----
   const mc = num(r.mention_change);
@@ -678,12 +881,12 @@ function renderMozaReport(report) {
     } else {
       changeEl.className = "kpi-change " + dirCls(mc);
       changeEl.innerHTML = "<span>" + arrow(mc) + " " + esc(Math.abs(mc).toFixed(1)) +
-        "%</span><span style='font-size:10px;opacity:.7'>环比上期</span>";
+        "%</span><span class='gain'>环比上期</span>";
       changeEl.title = mc > 0 ? "提及量较上期上升" : mc < 0 ? "提及量较上期下降" : "与上期持平";
     }
   }
 
-  // ---- Risks: sort red > yellow > green, count each ----
+  // ---- Risks ----
   const risks = Array.isArray(r.risks) ? r.risks.slice() : [];
   const RANK = { red: 0, yellow: 1, green: 2 };
   risks.sort((a, b) => (RANK[a.level] ?? 3) - (RANK[b.level] ?? 3));
@@ -752,7 +955,7 @@ function renderMozaReport(report) {
   byId("actionList").innerHTML = html || emptyState("💡", "本期暂无运营建议。");
   setText("actionPill", actions.length ? actions.length + " 条" : "0 条");
 
-  // ---- Source breakdown (derived from sentiment samples + risk sources) ----
+  // ---- Source breakdown ----
   renderSourceBreakdown(sentiments, risks);
 
   // ---- Week range / badges ----
@@ -762,39 +965,45 @@ function renderMozaReport(report) {
   setText("ovWeek", md(r.week_start) + " ~ " + md(r.week_end));
   setText("ovMentions", fmt(r.mention_count));
 
+  // Latest-week data freshness
+  if (r.id === latestReportId && r.created_at) {
+    setText("updatedAtBadge", "更新: " + friendlyTime(r.created_at));
+  }
+
   const badge = byId("srcBadge");
   if (badge) {
-    badge.textContent = SOURCE_META[src].label;
-    badge.className = "src-badge " + src;
-    badge.title = SOURCE_META[src].tip;
+    badge.textContent = SOURCE_META[srcOf(r)].label;
+    badge.className = "src-badge " + srcOf(r);
+    badge.title = SOURCE_META[srcOf(r)].tip;
   }
 
   updateTrendChart();
   refreshSentimentChart();
+  renderSentTrendChart();
 }
 
-/** Aggregate mention sources for the current report and draw simple bars. */
+function friendlyTime(s) {
+  // "YYYY-MM-DD HH:MM:SS" -> "MM-DD HH:MM"
+  if (!s) return "--";
+  const m = String(s).match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  return m ? m[2] + "-" + m[3] + " " + m[4] + ":" + m[5] : s;
+}
+
 function renderSourceBreakdown(sentiments, risks) {
   const counts = {};
-  const bump = (s) => {
-    const key = (s || "").trim();
-    if (!key) return;
-    counts[key] = (counts[key] || 0) + 1;
-  };
+  const bump = (s) => { const k = (s || "").trim(); if (k) counts[k] = (counts[k] || 0) + 1; };
   sentiments.forEach((s) => bump(s.source));
   risks.forEach((r) => { if (r.source && r.source !== "多渠道") bump(r.source); });
 
   const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
   const total = entries.reduce((acc, [, n]) => acc + n, 0);
   const max = entries.length ? entries[0][1] : 1;
-
   const wrap = byId("srcList");
   if (!wrap) return;
 
   if (!entries.length) {
     wrap.innerHTML = emptyState("🔍", "本期条目未附带渠道标签，暂无来源分布。");
     setText("srcPill", "0 渠道");
-    setText("ovSources", "--");
     return;
   }
 
@@ -807,23 +1016,23 @@ function renderSourceBreakdown(sentiments, risks) {
   ).join("");
 
   setText("srcPill", entries.length + " 渠道");
-  setText("ovSources", String(entries.length));
 }
 
 /* =========================================================================
-   MOZA trend chart
+   MOZA trend chart (mention count)
    ========================================================================= */
 function updateTrendChart() {
   const canvas = byId("trendChart");
   if (!canvas) return;
   if (typeof Chart === "undefined") {
-    console.warn("Chart.js not loaded — trend chart skipped");
     setText("trendHint", "图表库加载失败，趋势图暂不可用（数据表格仍可查看）。");
     return;
   }
   try {
     const wrapEl = canvas.parentElement;
-    if (!history.length) {
+    const data = filteredHistory();
+
+    if (!data.length) {
       if (trendChart) { trendChart.destroy(); trendChart = null; }
       setText("trendPill", "0 周");
       setText("trendHint", "暂无历史周次数据");
@@ -836,92 +1045,69 @@ function updateTrendChart() {
       }
       return;
     }
-    if (wrapEl) {
-      const old = wrapEl.querySelector(".emp-overlay");
-      if (old) old.remove();
-    }
+    if (wrapEl) { const old = wrapEl.querySelector(".emp-overlay"); if (old) old.remove(); }
 
-    const labels = history.map((h) => md(h.week_start) + "~" + md(h.week_end));
-    const data = history.map((h) => h.mention_count || 0);
+    const th = chartTheme();
+    const labels = data.map((h) => md(h.week_start) + "~" + md(h.week_end));
+    const vals = data.map((h) => h.mention_count || 0);
 
     if (trendChart) { trendChart.destroy(); trendChart = null; }
 
     const counts = { real: 0, backfill: 0, mock: 0 };
-    history.forEach((h) => { counts[srcOf(h)] += 1; });
-
-    setText("trendPill", history.length + " 周");
+    data.forEach((h) => { counts[srcOf(h)] += 1; });
+    setText("trendPill", (trendRange === "all" ? "" : "近" + trendRange + "周 / ") + data.length + " 周");
 
     const hintEl = byId("trendHint");
-    if (history.length <= 1) {
-      hintEl.textContent = "📌 首周数据，趋势将在后续周次累积后展示";
-    } else {
-      hintEl.textContent = "共 " + history.length + " 周 · 真实 " + counts.real +
+    hintEl.textContent = data.length <= 1
+      ? "📌 首周数据，趋势将在后续周次累积后展示"
+      : "共 " + data.length + " 周 · 真实 " + counts.real +
         (counts.backfill ? " · 回填 " + counts.backfill : "") +
         (counts.mock ? " · 示例 " + counts.mock : "") + " · 每周一更新";
-    }
 
+    // Provenance note is about the whole series, not the filtered window.
     const noteEl = byId("mockNote");
+    const allCounts = { backfill: 0, mock: 0 };
+    history.forEach((h) => { allCounts[srcOf(h) === "backfill" ? "backfill" : srcOf(h) === "mock" ? "mock" : ""] += 1; });
     const parts = [];
-    if (counts.backfill) parts.push("回填 " + counts.backfill + " 周（由历史执行记录还原，仅计数与情感分布，趋势点为紫色）");
-    if (counts.mock) parts.push("示例 " + counts.mock + " 周（非真实抓取，仅供参考）");
+    if (allCounts.backfill) parts.push("回填 " + allCounts.backfill + " 周（由历史执行记录还原，仅计数与情感分布，趋势点为紫色）");
+    if (allCounts.mock) parts.push("示例 " + allCounts.mock + " 周（非真实抓取，仅供参考）");
     noteEl.textContent = parts.length ? "ℹ️ " + parts.join("；") + "。" : "";
-    noteEl.className = "src-note" + (counts.backfill && !counts.mock ? " info" : "");
+    noteEl.className = "src-note" + (allCounts.backfill && !allCounts.mock ? " info" : "");
     noteEl.style.display = parts.length ? "block" : "none";
 
-    const pointBg = history.map((h) => srcColor(h));
-    const pointBorder = history.map((h) => (h.id === currentReportId ? "#ffffff" : "#1a1d2e"));
-    const pointRadius = history.map((h) => (h.id === currentReportId ? 8 : 4.5));
+    const pointBg = data.map((h) => srcColor(h));
+    const pointBorder = data.map((h) => (h.id === currentReportId ? "#ffffff" : th.cardBorder));
+    const pointRadius = data.map((h) => (h.id === currentReportId ? 8 : 4.5));
 
     trendChart = new Chart(canvas.getContext("2d"), {
       type: "line",
       data: {
         labels,
         datasets: [{
-          label: "提及量",
-          data,
-          borderColor: "#00c2ff",
-          backgroundColor: "rgba(0,194,255,0.08)",
-          borderWidth: 2.5,
-          fill: true,
-          tension: 0.35,
-          pointRadius,
-          pointBackgroundColor: pointBg,
-          pointBorderColor: pointBorder,
-          pointBorderWidth: 2,
-          pointHoverRadius: 9,
+          label: "提及量", data: vals,
+          borderColor: "#00c2ff", backgroundColor: "rgba(0,194,255,0.08)",
+          borderWidth: 2.5, fill: true, tension: 0.35,
+          pointRadius, pointBackgroundColor: pointBg, pointBorderColor: pointBorder,
+          pointBorderWidth: 2, pointHoverRadius: 9,
         }],
       },
       options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        animation: { duration: 400 },
+        responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
         plugins: {
           legend: { display: false },
           tooltip: {
-            backgroundColor: "#1a1d2e", titleColor: "#e4e6f0", bodyColor: "#00c2ff",
-            borderColor: "#2a2f45", borderWidth: 1, padding: 12,
+            backgroundColor: th.tooltipBg, titleColor: th.tooltipTitle, bodyColor: "#00c2ff",
+            borderColor: th.tooltipBorder, borderWidth: 1, padding: 12,
             callbacks: {
-              title: (items) => {
-                const h = history[items[0].dataIndex] || {};
-                return (h.week_start || "") + " ~ " + (h.week_end || "");
-              },
+              title: (items) => { const h = data[items[0].dataIndex] || {}; return (h.week_start || "") + " ~ " + (h.week_end || ""); },
               label: (ctx) => "提及量: " + fmt(ctx.raw),
-              afterLabel: (ctx) => "数据源: " + SOURCE_META[srcOf(history[ctx.dataIndex])].short,
+              afterLabel: (ctx) => "数据源: " + SOURCE_META[srcOf(data[ctx.dataIndex])].short,
             },
           },
         },
         scales: {
-          x: {
-            ticks: { color: "#8890b5", font: { size: 11 }, maxRotation: 45, minRotation: 0, autoSkip: true },
-            grid: { color: "rgba(42,47,69,0.4)" },
-            border: { color: "#2a2f45" },
-          },
-          y: {
-            beginAtZero: true,
-            ticks: { color: "#8890b5", font: { size: 11 }, precision: 0, callback: (v) => fmt(v) },
-            grid: { color: "rgba(42,47,69,0.4)" },
-            border: { color: "#2a2f45" },
-          },
+          x: { ticks: { color: th.tick, font: { size: 11 }, maxRotation: 45, minRotation: 0, autoSkip: true }, grid: { color: th.grid }, border: { color: th.border } },
+          y: { beginAtZero: true, ticks: { color: th.tick, font: { size: 11 }, precision: 0, callback: (v) => fmt(v) }, grid: { color: th.grid }, border: { color: th.border } },
         },
         interaction: { mode: "index", intersect: false },
       },
@@ -933,7 +1119,7 @@ function updateTrendChart() {
 }
 
 /* =========================================================================
-   MOZA sentiment doughnut
+   MOZA sentiment doughnut (single week)
    ========================================================================= */
 function refreshSentimentChart() {
   const canvas = byId("sentimentChart");
@@ -945,11 +1131,9 @@ function refreshSentimentChart() {
   let pos = Number(r.positive_pct) || 0;
   let neu = Number(r.neutral_pct) || 0;
   let neg = Number(r.negative_pct) || 0;
-
   const sum = pos + neu + neg;
+  const th = chartTheme();
 
-  // All-zero (or round-off to zero) means no sentiment data for this week;
-  // a doughnut of 0/0/0 renders as a bare ring, so show a hint instead.
   const wrapEl = canvas.parentElement;
   const overlayId = "sentEmptyOverlay";
   if (sum <= 0) {
@@ -965,18 +1149,9 @@ function refreshSentimentChart() {
     }
     return;
   }
-  if (wrapEl) {
-    const old = wrapEl.querySelector("#" + overlayId);
-    if (old) old.remove();
-  }
+  if (wrapEl) { const old = wrapEl.querySelector("#" + overlayId); if (old) old.remove(); }
 
-  // Percentages occasionally sum to 99 or 101 from rounding; normalise so the
-  // doughnut always closes cleanly instead of leaving a sliver.
-  if (Math.abs(sum - 100) > 0.05) {
-    pos = (pos / sum) * 100;
-    neu = (neu / sum) * 100;
-    neg = (neg / sum) * 100;
-  }
+  if (Math.abs(sum - 100) > 0.05) { pos = pos / sum * 100; neu = neu / sum * 100; neg = neg / sum * 100; }
 
   try {
     if (sentimentChart) { sentimentChart.destroy(); sentimentChart = null; }
@@ -987,32 +1162,92 @@ function refreshSentimentChart() {
         datasets: [{
           data: [pos, neu, neg],
           backgroundColor: ["#00c896", "#5c6bc0", "#ff5252"],
-          borderColor: "#1a1d2e",
-          borderWidth: 3,
-          hoverOffset: 6,
+          borderColor: th.cardBorder, borderWidth: 3, hoverOffset: 6,
         }],
       },
       options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        cutout: "62%",
-        animation: { duration: 400 },
+        responsive: true, maintainAspectRatio: false, cutout: "62%", animation: { duration: 400 },
         plugins: {
-          legend: {
-            position: "bottom",
-            labels: { color: "#8890b5", padding: 14, font: { size: 11 }, usePointStyle: true, boxWidth: 8 },
-          },
+          legend: { position: "bottom", labels: { color: th.tick, padding: 14, font: { size: 11 }, usePointStyle: true, boxWidth: 8 } },
           tooltip: {
-            backgroundColor: "#1a1d2e", titleColor: "#e4e6f0", bodyColor: "#e4e6f0",
-            borderColor: "#2a2f45", borderWidth: 1, padding: 10,
+            backgroundColor: th.tooltipBg, titleColor: th.tooltipTitle, bodyColor: th.tooltipBody,
+            borderColor: th.tooltipBorder, borderWidth: 1, padding: 10,
             callbacks: { label: (ctx) => " " + ctx.label + ": " + (Number(ctx.raw) || 0).toFixed(1) + "%" },
           },
         },
       },
     });
-  } catch (e) {
-    console.error("Sentiment chart render error:", e);
+  } catch (e) { console.error("Sentiment chart render error:", e); }
+}
+
+/* =========================================================================
+   MOZA sentiment structure trend (stacked bar, share over time)
+   ========================================================================= */
+function renderSentTrendChart() {
+  const canvas = byId("sentTrendChart");
+  const hintEl = byId("sentTrendHint");
+  if (!canvas || !hintEl) return;
+  if (typeof Chart === "undefined") { hintEl.textContent = "图表库加载失败。"; return; }
+
+  const wrapEl = canvas.parentElement;
+  const data = filteredHistory();
+
+  if (!data.length) {
+    if (sentTrendChart) { sentTrendChart.destroy(); sentTrendChart = null; }
+    hintEl.textContent = "暂无情绪趋势数据";
+    if (wrapEl && !wrapEl.querySelector(".emp-overlay")) {
+      const ov = document.createElement("div");
+      ov.className = "empty-state emp-overlay";
+      ov.style.cssText = "position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;";
+      ov.innerHTML = '<span class="es-icon">📉</span>暂无情绪趋势数据';
+      wrapEl.appendChild(ov);
+    }
+    return;
   }
+  if (wrapEl) { const old = wrapEl.querySelector(".emp-overlay"); if (old) old.remove(); }
+
+  try {
+    const th = chartTheme();
+    const labels = data.map((h) => md(h.week_start) + "~" + md(h.week_end));
+    const pos = data.map((h) => num(h.positive_pct) || 0);
+    const neu = data.map((h) => num(h.neutral_pct) || 0);
+    const neg = data.map((h) => num(h.negative_pct) || 0);
+
+    if (sentTrendChart) { sentTrendChart.destroy(); sentTrendChart = null; }
+
+    hintEl.textContent = "各周正面 / 中性 / 负面占比（%）· 柱高恒为 100%";
+
+    sentTrendChart = new Chart(canvas.getContext("2d"), {
+      type: "bar",
+      data: {
+        labels,
+        datasets: [
+          { label: "正面", data: pos, backgroundColor: "#00c896", stack: "s" },
+          { label: "中性", data: neu, backgroundColor: "#5c6bc0", stack: "s" },
+          { label: "负面", data: neg, backgroundColor: "#ff5252", stack: "s" },
+        ],
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
+        plugins: {
+          legend: { position: "bottom", labels: { color: th.tick, padding: 12, font: { size: 11 }, usePointStyle: true, boxWidth: 8 } },
+          tooltip: {
+            backgroundColor: th.tooltipBg, titleColor: th.tooltipTitle, bodyColor: th.tooltipBody,
+            borderColor: th.tooltipBorder, borderWidth: 1, padding: 12, mode: "index", intersect: false,
+            callbacks: {
+              title: (items) => { const h = data[items[0].dataIndex] || {}; return (h.week_start || "") + " ~ " + (h.week_end || ""); },
+              label: (ctx) => " " + ctx.dataset.label + ": " + (Number(ctx.raw) || 0).toFixed(1) + "%",
+              afterBody: (items) => "数据源: " + SOURCE_META[srcOf(data[items[0].dataIndex])].short,
+            },
+          },
+        },
+        scales: {
+          x: { stacked: true, ticks: { color: th.tick, font: { size: 11 }, maxRotation: 45, autoSkip: true }, grid: { display: false }, border: { color: th.border } },
+          y: { stacked: true, max: 100, beginAtZero: true, ticks: { color: th.tick, font: { size: 11 }, callback: (v) => v + "%" }, grid: { color: th.grid }, border: { color: th.border } },
+        },
+      },
+    });
+  } catch (e) { console.error("Sentiment trend chart render error:", e); hintEl.textContent = "情绪趋势图渲染失败。"; }
 }
 
 /* =========================================================================
@@ -1022,32 +1257,21 @@ function buildWeekSelector() {
   const sel = byId("weekSelect");
   if (!sel) return;
   sel.innerHTML = "";
-
   if (!history.length) {
     const opt = document.createElement("option");
-    opt.textContent = "暂无数据";
-    opt.value = "";
-    sel.appendChild(opt);
-    sel.disabled = true;
-    return;
+    opt.textContent = "暂无数据"; opt.value = "";
+    sel.appendChild(opt); sel.disabled = true; return;
   }
   sel.disabled = false;
-
-  // Newest first in the dropdown; history itself stays oldest-first.
   history.slice().reverse().forEach((h) => {
     const s = srcOf(h);
     const opt = document.createElement("option");
     opt.value = String(h.id);
     opt.textContent = h.week_start + " ~ " + h.week_end +
-      (s === "real" ? "" : "（" + SOURCE_META[s].short + "）") +
-      " · " + (h.mention_count || 0) + " 条";
+      (s === "real" ? "" : "（" + SOURCE_META[s].short + "）") + " · " + (h.mention_count || 0) + " 条";
     sel.appendChild(opt);
   });
-
-  sel.onchange = () => {
-    const id = Number(sel.value);
-    if (!Number.isNaN(id)) loadWeekDetail(id);
-  };
+  sel.onchange = () => { const id = Number(sel.value); if (!Number.isNaN(id)) loadWeekDetail(id); };
 }
 
 async function loadWeekDetail(reportId) {
@@ -1058,15 +1282,10 @@ async function loadWeekDetail(reportId) {
     if (!detail || !detail.report) throw new Error("empty payload");
 
     const meta = history.find((h) => h.id === reportId) || {};
-
-    // Recompute week-over-week change from the local series rather than
-    // trusting the stored value (which is 0 for many rows). Skip sample weeks
-    // so a placeholder never masquerades as a real swing.
     const idx = history.findIndex((h) => h.id === reportId);
     let mc = null;
     if (idx > 0) {
-      const cur = history[idx];
-      const prev = history[idx - 1];
+      const cur = history[idx], prev = history[idx - 1];
       const prevCount = Number(prev.mention_count) || 0;
       if (srcOf(cur) !== "mock" && srcOf(prev) !== "mock" && prevCount > 0) {
         mc = Math.round(((Number(cur.mention_count) || 0) - prevCount) / prevCount * 1000) / 10;
@@ -1074,13 +1293,10 @@ async function loadWeekDetail(reportId) {
     }
 
     renderMozaReport({
-      ...meta,
-      ...(detail.report || {}),
+      ...meta, ...(detail.report || {}),
       mention_change: mc,
-      topics: detail.topics || [],
-      risks: detail.risks || [],
-      sentiments: detail.sentiments || [],
-      actions: detail.actions || [],
+      topics: detail.topics || [], risks: detail.risks || [],
+      sentiments: detail.sentiments || [], actions: detail.actions || [],
     });
   } catch (e) {
     console.error("Report detail load error:", e);
@@ -1115,19 +1331,23 @@ function renderCompetitors() {
     return;
   }
 
-  // compData[0] can legitimately have null week fields when no week exists;
-  // derive the range from the first non-null entry instead of blindly [0].
-  const withWeek = compData.find((c) => c && c.week_start);
+  // Sort: brands with itemised updates first (by volume), idle brands last.
+  const ordered = compData.slice().sort((a, b) => {
+    const au = (a.updates || []).length, bu = (b.updates || []).length;
+    if ((au > 0) !== (bu > 0)) return au > 0 ? -1 : 1;
+    const at = a.mention_count != null ? Number(a.mention_count) : au;
+    const bt = b.mention_count != null ? Number(b.mention_count) : bu;
+    return bt - at;
+  });
+
+  const withWeek = ordered.find((c) => c && c.week_start);
   const ws = withWeek ? withWeek.week_start : "--";
   const we = withWeek ? withWeek.week_end : "--";
-
-  // A week "has detail" only if at least one brand carries itemised updates.
-  const hasDetail = compData.some((c) => c && Array.isArray(c.updates) && c.updates.length > 0);
+  const hasDetail = ordered.some((c) => c && Array.isArray(c.updates) && c.updates.length > 0);
 
   setText("compWeekRange", ws + " ~ " + we);
-
-  // ---- Summary + provenance badge ----
   byId("compSummaryText").textContent = compSummary || "暂无本期竞品综述。";
+
   const histEntry = compHistory.find((h) => h.week_start === ws);
   const s = srcOf(histEntry || {});
   const badge = byId("compSrcBadge");
@@ -1137,18 +1357,16 @@ function renderCompetitors() {
     badge.title = SOURCE_META[s].tip + (hasDetail ? "" : "（本周仅有计数，无条目明细）");
   }
 
-  // ---- KPI cards: one per brand ----
+  // ---- KPI cards ----
   let kpiHtml = "";
   let grandTotal = 0;
-  compData.forEach((c) => {
+  ordered.forEach((c) => {
     const updates = Array.isArray(c.updates) ? c.updates : [];
     const total = c.mention_count != null ? Number(c.mention_count) : updates.length;
     grandTotal += total || 0;
-
     const pos = updates.filter((u) => u.sentiment === "positive").length;
     const neu = updates.filter((u) => u.sentiment === "neutral").length;
     const neg = updates.filter((u) => u.sentiment === "negative").length;
-
     const sentLine = updates.length
       ? '<span style="color:var(--positive)">😊 ' + pos + "</span>" +
         '<span style="color:var(--neutral)">😐 ' + neu + "</span>" +
@@ -1158,24 +1376,23 @@ function renderCompetitors() {
     kpiHtml += '<div class="kpi-card">' +
       '<div class="kpi-label"><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:' +
         esc(c.color || "#888") + ';margin-right:6px;"></span>' + esc(c.name) + "</div>" +
-      '<div class="kpi-value" style="font-size:24px;">' + fmt(total) + "</div>" +
+      '<div class="kpi-value sm">' + fmt(total) + "</div>" +
       '<div class="kpi-change neutral">' + sentLine + "</div>" +
       "</div>";
   });
 
-  const brandCount = compData.length;
   kpiGrid.innerHTML =
     '<div class="kpi-card">' +
       '<div class="kpi-label">监控周期</div>' +
       '<div class="kpi-value" style="font-size:19px;">' + esc(md(ws)) + " ~ " + esc(md(we)) + "</div>" +
-      '<div class="kpi-change neutral">' + brandCount + " 家竞品 · " + fmt(grandTotal) + " 条提及</div>" +
+      '<div class="kpi-change neutral">' + ordered.length + " 家竞品 · " + fmt(grandTotal) + " 条提及</div>" +
     "</div>" + kpiHtml;
 
   setText("ovComp", fmt(grandTotal));
 
   // ---- Brand cards ----
   let gridHtml = "";
-  compData.forEach((c) => {
+  ordered.forEach((c) => {
     const updates = Array.isArray(c.updates) ? c.updates : [];
     const total = c.mention_count != null ? Number(c.mention_count) : updates.length;
     const isIdle = !updates.length;
@@ -1193,9 +1410,6 @@ function renderCompetitors() {
       '<div class="comp-body">';
 
     if (!updates.length) {
-      // BUGFIX: previously this branch rendered an empty card whenever the
-      // *global* hasDetail flag said "this week has details" but this brand
-      // had none. Always show an explicit per-brand message instead.
       gridHtml += '<div class="comp-section"><div class="comp-empty">' +
         (hasDetail
           ? "本期该品牌无抓取到条目动态" + (total ? "（计数 " + total + " 条）" : "")
@@ -1203,12 +1417,7 @@ function renderCompetitors() {
         "</div></div>";
     } else {
       const groups = {};
-      updates.forEach((u) => {
-        const cat = u.category || "other";
-        (groups[cat] = groups[cat] || []).push(u);
-      });
-
-      // Known categories first, then anything unexpected appended at the end.
+      updates.forEach((u) => { const cat = u.category || "other"; (groups[cat] = groups[cat] || []).push(u); });
       const cats = CAT_ORDER.filter((k) => groups[k] && groups[k].length)
         .concat(Object.keys(groups).filter((k) => !CAT_ORDER.includes(k)));
 
@@ -1228,7 +1437,6 @@ function renderCompetitors() {
         gridHtml += "</div>";
       });
     }
-
     gridHtml += "</div></div>";
   });
 
@@ -1239,30 +1447,21 @@ function buildCompWeekSelector() {
   const sel = byId("compWeekSelect");
   if (!sel) return;
   sel.innerHTML = "";
-
   if (!compHistory.length) {
     const opt = document.createElement("option");
-    opt.textContent = "暂无数据";
-    opt.value = "";
-    sel.appendChild(opt);
-    sel.disabled = true;
-    return;
+    opt.textContent = "暂无数据"; opt.value = "";
+    sel.appendChild(opt); sel.disabled = true; return;
   }
   sel.disabled = false;
-
   compHistory.slice().reverse().forEach((h) => {
     const opt = document.createElement("option");
     const s = srcOf(h);
     opt.value = h.week_start;
     opt.textContent = h.week_start + " ~ " + h.week_end +
-      (s === "real" ? "" : "（" + SOURCE_META[s].short + "）") +
-      (h.has_detail ? "" : " · 仅计数");
+      (s === "real" ? "" : "（" + SOURCE_META[s].short + "）") + (h.has_detail ? "" : " · 仅计数");
     sel.appendChild(opt);
   });
-
-  sel.onchange = () => {
-    if (sel.value) loadCompetitorWeek(sel.value);
-  };
+  sel.onchange = () => { if (sel.value) loadCompetitorWeek(sel.value); };
 }
 
 async function loadCompetitorWeek(weekStart) {
@@ -1272,12 +1471,11 @@ async function loadCompetitorWeek(weekStart) {
       fetch("/api/competitors/summary?week=" + encodeURIComponent(weekStart)),
     ]);
     if (!res.ok) throw new Error("HTTP " + res.status);
-
     compData = await res.json();
     const sumData = sumRes.ok ? await sumRes.json() : {};
     compSummary = (sumData && sumData.summary) || "";
-
     renderCompetitors();
+    renderSovChart();
   } catch (e) {
     console.error("Competitor week load error:", e);
     setText("compSummaryText", "该周竞品数据加载失败，请选择其他周次。");
@@ -1294,16 +1492,11 @@ function renderCompetitorTrend() {
   const canvas = byId("compTrendChart");
   const hintEl = byId("compTrendHint");
   if (!canvas || !hintEl) return;
+  if (typeof Chart === "undefined") { hintEl.textContent = "图表库加载失败，趋势图暂不可用。"; return; }
 
-  if (typeof Chart === "undefined") {
-    hintEl.textContent = "图表库加载失败，趋势图暂不可用。";
-    return;
-  }
   if (!compHistory.length) {
     hintEl.textContent = "暂无竞品趋势数据";
     if (compTrendChart) { compTrendChart.destroy(); compTrendChart = null; }
-    // BUGFIX: leave an explicit message on the canvas area instead of an
-    // unexplained blank panel when the weekly-counts table has no rows.
     const wrap = canvas.parentElement;
     if (wrap && !wrap.querySelector(".emp-overlay")) {
       const ov = document.createElement("div");
@@ -1314,54 +1507,32 @@ function renderCompetitorTrend() {
     }
     return;
   }
-
-  // Clear any previous empty-state overlay before drawing.
   const wrapEl = canvas.parentElement;
-  if (wrapEl) {
-    const old = wrapEl.querySelector(".emp-overlay");
-    if (old) old.remove();
-  }
+  if (wrapEl) { const old = wrapEl.querySelector(".emp-overlay"); if (old) old.remove(); }
 
   try {
+    const th = chartTheme();
     const labels = compHistory.map((h) => md(h.week_start) + "~" + md(h.week_end));
 
-    // Union of brands across all weeks, ordered by total volume (desc).
     const brandTotals = {};
     compHistory.forEach((h) => {
-      Object.entries(h.brands || {}).forEach(([b, n]) => {
-        brandTotals[b] = (brandTotals[b] || 0) + (Number(n) || 0);
-      });
+      Object.entries(h.brands || {}).forEach(([b, n]) => { brandTotals[b] = (brandTotals[b] || 0) + (Number(n) || 0); });
     });
     const brands = Object.keys(brandTotals).sort((a, b) => brandTotals[b] - brandTotals[a]);
 
     const colorMap = {};
     (compData || []).forEach((c) => { if (c && c.name) colorMap[c.name] = c.color; });
-    brands.forEach((b, i) => {
-      if (!colorMap[b]) colorMap[b] = FALLBACK_COLORS[i % FALLBACK_COLORS.length];
-    });
+    brands.forEach((b, i) => { if (!colorMap[b]) colorMap[b] = FALLBACK_COLORS[i % FALLBACK_COLORS.length]; });
 
     const datasets = brands.map((b) => ({
-      label: b,
-      data: compHistory.map((h) => (h.brands || {})[b] || 0),
-      borderColor: colorMap[b],
-      backgroundColor: colorMap[b],
-      borderWidth: 2,
-      tension: 0.35,
-      pointRadius: 3.5,
-      pointHoverRadius: 6,
+      label: b, data: compHistory.map((h) => (h.brands || {})[b] || 0),
+      borderColor: colorMap[b], backgroundColor: colorMap[b],
+      borderWidth: 2, tension: 0.35, pointRadius: 3.5, pointHoverRadius: 6,
     }));
-
-    // Aggregate line — dashed so it reads as a total, not a brand.
     datasets.unshift({
-      label: "合计",
-      data: compHistory.map((h) => h.total || 0),
-      borderColor: "#8890b5",
-      backgroundColor: "rgba(136,144,181,0.12)",
-      borderWidth: 2,
-      borderDash: [6, 4],
-      tension: 0.35,
-      pointRadius: 0,
-      fill: false,
+      label: "合计", data: compHistory.map((h) => h.total || 0),
+      borderColor: th.totalLine, backgroundColor: "rgba(136,144,181,0.12)",
+      borderWidth: 2, borderDash: [6, 4], tension: 0.35, pointRadius: 0, fill: false,
     });
 
     if (compTrendChart) { compTrendChart.destroy(); compTrendChart = null; }
@@ -1371,58 +1542,103 @@ function renderCompetitorTrend() {
       (backfillWeeks ? " · 其中 " + backfillWeeks + " 周为回填（仅计数）" : "");
 
     compTrendChart = new Chart(canvas.getContext("2d"), {
-      type: "line",
-      data: { labels, datasets },
+      type: "line", data: { labels, datasets },
       options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        animation: { duration: 400 },
+        responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
         plugins: {
-          legend: {
-            position: "bottom",
-            labels: { color: "#8890b5", boxWidth: 12, padding: 12, font: { size: 11 }, usePointStyle: true },
-          },
+          legend: { position: "bottom", labels: { color: th.tick, boxWidth: 12, padding: 12, font: { size: 11 }, usePointStyle: true } },
           tooltip: {
-            backgroundColor: "#1a1d2e", titleColor: "#e4e6f0", bodyColor: "#e4e6f0",
-            borderColor: "#2a2f45", borderWidth: 1, padding: 12,
+            backgroundColor: th.tooltipBg, titleColor: th.tooltipTitle, bodyColor: th.tooltipBody,
+            borderColor: th.tooltipBorder, borderWidth: 1, padding: 12,
             callbacks: {
-              title: (items) => {
-                const h = compHistory[items[0].dataIndex] || {};
-                return (h.week_start || "") + " ~ " + (h.week_end || "");
-              },
-              afterBody: (items) => {
-                const h = compHistory[items[0].dataIndex] || {};
-                return "数据源: " + SOURCE_META[srcOf(h)].short;
-              },
+              title: (items) => { const h = compHistory[items[0].dataIndex] || {}; return (h.week_start || "") + " ~ " + (h.week_end || ""); },
+              afterBody: (items) => "数据源: " + SOURCE_META[srcOf(compHistory[items[0].dataIndex])].short,
             },
           },
         },
         scales: {
-          x: {
-            ticks: { color: "#8890b5", font: { size: 11 }, maxRotation: 45, autoSkip: true },
-            grid: { color: "rgba(42,47,69,0.4)" },
-            border: { color: "#2a2f45" },
-          },
-          y: {
-            beginAtZero: true,
-            ticks: { color: "#8890b5", font: { size: 11 }, precision: 0 },
-            grid: { color: "rgba(42,47,69,0.4)" },
-            border: { color: "#2a2f45" },
-          },
+          x: { ticks: { color: th.tick, font: { size: 11 }, maxRotation: 45, autoSkip: true }, grid: { color: th.grid }, border: { color: th.border } },
+          y: { beginAtZero: true, ticks: { color: th.tick, font: { size: 11 }, precision: 0 }, grid: { color: th.grid }, border: { color: th.border } },
         },
         interaction: { mode: "index", intersect: false },
       },
     });
-  } catch (e) {
-    console.error("Competitor trend chart render error:", e);
-    hintEl.textContent = "竞品趋势图渲染失败。";
+  } catch (e) { console.error("Competitor trend chart render error:", e); hintEl.textContent = "竞品趋势图渲染失败。"; }
+}
+
+/* =========================================================================
+   Share of Voice (horizontal bar)
+   ========================================================================= */
+function renderSovChart() {
+  const canvas = byId("sovChart");
+  const hintEl = byId("sovHint");
+  if (!canvas || !hintEl) return;
+  if (typeof Chart === "undefined") { hintEl.textContent = "图表库加载失败。"; return; }
+
+  const items = (compData || [])
+    .map((c) => ({ name: c.name, color: c.color, total: c.mention_count != null ? Number(c.mention_count) : (c.updates || []).length }))
+    .filter((x) => x.total > 0)
+    .sort((a, b) => b.total - a.total);
+
+  const wrapEl = canvas.parentElement;
+
+  if (!items.length) {
+    if (sovChart) { sovChart.destroy(); sovChart = null; }
+    hintEl.textContent = "本周暂无竞品声量数据";
+    if (wrapEl && !wrapEl.querySelector(".emp-overlay")) {
+      const ov = document.createElement("div");
+      ov.className = "empty-state emp-overlay";
+      ov.style.cssText = "position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;";
+      ov.innerHTML = '<span class="es-icon">📊</span>暂无竞品声量数据';
+      wrapEl.appendChild(ov);
+    }
+    return;
   }
+  if (wrapEl) { const old = wrapEl.querySelector(".emp-overlay"); if (old) old.remove(); }
+
+  try {
+    const th = chartTheme();
+    const total = items.reduce((a, x) => a + x.total, 0);
+    hintEl.textContent = "本周各竞品提及占比 · 合计 " + fmt(total) + " 条";
+
+    if (sovChart) { sovChart.destroy(); sovChart = null; }
+    sovChart = new Chart(canvas.getContext("2d"), {
+      type: "bar",
+      data: {
+        labels: items.map((x) => x.name),
+        datasets: [{
+          data: items.map((x) => x.total),
+          backgroundColor: items.map((x) => x.color),
+          borderRadius: 4, barThickness: 22,
+        }],
+      },
+      options: {
+        indexAxis: "y",
+        responsive: true, maintainAspectRatio: false, animation: { duration: 400 },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            backgroundColor: th.tooltipBg, titleColor: th.tooltipTitle, bodyColor: th.tooltipBody,
+            borderColor: th.tooltipBorder, borderWidth: 1, padding: 10,
+            callbacks: { label: (ctx) => " " + fmt(ctx.raw) + " 条 · " + Math.round((ctx.raw / total) * 100) + "%" },
+          },
+        },
+        scales: {
+          x: { beginAtZero: true, ticks: { color: th.tick, font: { size: 11 }, precision: 0 }, grid: { color: th.grid }, border: { color: th.border } },
+          y: { ticks: { color: th.tick, font: { size: 12 } }, grid: { display: false }, border: { color: th.border } },
+        },
+      },
+    });
+  } catch (e) { console.error("SOV chart render error:", e); hintEl.textContent = "声量份额图渲染失败。"; }
 }
 
 /* =========================================================================
    Init
    ========================================================================= */
 async function init() {
+  initTheme();
+  bindRangeFilter();
+
   let mokaFailed = false;
   let compFailed = false;
 
@@ -1470,33 +1686,26 @@ async function init() {
       fetch("/api/competitors", { cache: "no-store" }),
     ]);
     if (!chRes.ok || !compRes.ok) throw new Error("HTTP error");
-
     compHistory = await chRes.json();
     if (!Array.isArray(compHistory)) compHistory = [];
     compData = await compRes.json();
     if (!Array.isArray(compData)) compData = [];
 
     const withWeek = compData.find((c) => c && c.week_start);
-    const curWeek = withWeek ? withWeek.week_start : null;
-    compLatestWeek = curWeek;
+    compLatestWeek = withWeek ? withWeek.week_start : null;
 
     try {
       const sumRes = await fetch("/api/competitors/summary" +
-        (curWeek ? "?week=" + encodeURIComponent(curWeek) : ""), { cache: "no-store" });
+        (compLatestWeek ? "?week=" + encodeURIComponent(compLatestWeek) : ""), { cache: "no-store" });
       const sumData = await sumRes.json();
       compSummary = (sumData && sumData.summary) || "";
-    } catch (e) {
-      console.warn("Competitor summary load failed:", e);
-      compSummary = "";
-    }
+    } catch (e) { console.warn("Competitor summary load failed:", e); compSummary = ""; }
 
     buildCompWeekSelector();
-    if (curWeek) {
-      const sel = byId("compWeekSelect");
-      if (sel) sel.value = curWeek;
-    }
+    if (compLatestWeek) { const sel = byId("compWeekSelect"); if (sel) sel.value = compLatestWeek; }
     renderCompetitors();
     renderCompetitorTrend();
+    renderSovChart();
   } catch (e) {
     console.error("Competitor data load error:", e);
     setText("compSummaryText", "竞品数据加载失败，请稍后刷新页面。");
@@ -1504,29 +1713,43 @@ async function init() {
     compFailed = true;
   }
 
-  // ---- Header status ----
-  if (mokaFailed && compFailed) {
-    setHealth(false, "数据加载异常");
-  } else if (mokaFailed || compFailed) {
-    setHealth(false, "部分数据加载失败");
-  } else {
-    setHealth(true, "每周一 09:00 自动更新");
-  }
+  // ---- Data freshness (from the reports list, which carries created_at) ----
+  try {
+    const rRes = await fetch("/api/reports", { cache: "no-store" });
+    if (rRes.ok) {
+      const reports = await rRes.json();
+      if (Array.isArray(reports) && reports.length && reports[0].created_at) {
+        setText("updatedAtBadge", "更新: " + friendlyTime(reports[0].created_at));
+      }
+    }
+  } catch (e) { /* non-critical */ }
 
-  // Fallback for the header badge when MOZA data is missing entirely.
+  // ---- Header status ----
+  if (mokaFailed && compFailed) setHealth("err", "数据加载异常");
+  else if (mokaFailed || compFailed) setHealth("warn", "部分数据加载失败");
+  else setHealth("ok", "每周一 09:00 自动更新");
+
   if (!history.length && compData.length) {
     const w = compData.find((c) => c && c.week_start);
     if (w) setText("dataWeekBadge", "数据周次: " + w.week_start + " ~ " + w.week_end);
   }
 }
 
-/* ---- "Jump to latest" buttons ---- */
+/* ---- Theme toggle ---- */
+const themeToggle = byId("themeToggle");
+if (themeToggle) {
+  themeToggle.addEventListener("click", () => {
+    const cur = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+    applyTheme(cur === "light" ? "dark" : "light", true);
+  });
+}
+
+/* ---- Jump to latest buttons ---- */
 const btnLatest = byId("btnLatest");
 if (btnLatest) {
   btnLatest.addEventListener("click", () => {
     if (latestReportId == null) return;
-    const sel = byId("weekSelect");
-    sel.value = String(latestReportId);
+    byId("weekSelect").value = String(latestReportId);
     loadWeekDetail(latestReportId);
     window.scrollTo({ top: 0, behavior: "smooth" });
   });
@@ -1536,13 +1759,11 @@ const btnCompLatest = byId("btnCompLatest");
 if (btnCompLatest) {
   btnCompLatest.addEventListener("click", () => {
     if (!compLatestWeek) return;
-    const sel = byId("compWeekSelect");
-    sel.value = compLatestWeek;
+    byId("compWeekSelect").value = compLatestWeek;
     loadCompetitorWeek(compLatestWeek);
   });
 }
 
-// Expose a couple of helpers for console debugging.
 window.loadWeekDetail = loadWeekDetail;
 window.loadCompetitorWeek = loadCompetitorWeek;
 
