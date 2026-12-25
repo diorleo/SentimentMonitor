@@ -144,6 +144,18 @@ COMPETITOR_QUERIES = {
     "VIRPIL": "VIRPIL",
     "Conspit": "Conspit sim racing",
     "Asetek": "Asetek SimSports",
+    # Gamepad / controller brands
+    "GameSir": "GameSir controller",
+    "Flydigi": "Flydigi controller",
+    "SCUF": "SCUF Gaming controller",
+    "8BitDo": "8BitDo controller",
+    "BEITONG": "BEITONG controller",
+    "PDP": "PDP gaming controller",
+    "PowerA": "PowerA controller",
+}
+
+GAMEPAD_BRANDS = {
+    "GameSir", "Flydigi", "SCUF", "8BitDo", "BEITONG", "PDP", "PowerA",
 }
 
 # Category keywords for competitor post classification
@@ -758,19 +770,21 @@ def compile_competitor_updates(week_start, week_end):
         posts = crawl_reddit(query, limit=15)
         time.sleep(REDDIT_DELAY)
 
-        news = crawl_google_news(f"{brand} sim racing", days=7)
+        news_query = query if brand in GAMEPAD_BRANDS else f"{brand} sim racing"
+        news = crawl_google_news(news_query, days=7)
         time.sleep(NEWS_DELAY)
 
         # Bing News
-        bing_news = crawl_bing_news(f"{brand} sim racing", days=7)
+        bing_news = crawl_bing_news(news_query, days=7)
         if bing_news:
             news.extend(bing_news)
         time.sleep(0.5)
 
-        # Sim Racing news sites
-        sr_news = crawl_sim_racing_sites(brand, days=7)
-        if sr_news:
-            news.extend(sr_news)
+        # Sim Racing news sites (not applicable to gamepad brands)
+        if brand not in GAMEPAD_BRANDS:
+            sr_news = crawl_sim_racing_sites(brand, days=7)
+            if sr_news:
+                news.extend(sr_news)
 
         all_items = posts + news
 

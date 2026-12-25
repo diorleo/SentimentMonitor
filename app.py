@@ -183,6 +183,14 @@ _COMPETITOR_BRANDS = [
     ("VIRPIL", "#ff6d00"),
     ("Conspit", "#00bcd4"),
     ("Asetek", "#ff4081"),
+    # Gamepad competitors (controller category, distinct from sim-racing wheels)
+    ("GameSir", "#ffd740"),
+    ("Flydigi", "#ff3d00"),
+    ("SCUF", "#b388ff"),
+    ("8BitDo", "#69f0ae"),
+    ("BEITONG", "#40c4ff"),
+    ("PDP", "#ea80fc"),
+    ("PowerA", "#cddc39"),
 ]
 
 

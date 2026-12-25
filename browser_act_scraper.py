@@ -92,6 +92,7 @@ MOZA_QUERIES = [
 ]
 
 COMPETITOR_QUERIES = {
+    # Sim-racing wheel / peripheral brands
     "Fanatec": ["Fanatec sim racing", "Fanatec Podium CSL DD"],
     "Simagic": ["Simagic sim racing", "Simagic Alpha Mini"],
     "Thrustmaster": ["Thrustmaster sim racing wheel", "Thrustmaster T300 TS-XW"],
@@ -100,6 +101,66 @@ COMPETITOR_QUERIES = {
     "VIRPIL": ["VIRPIL hotas joystick", "VPC Constellation WarBRD"],
     "Conspit": ["Conspit sim racing", "Conspit pedal steering wheel"],
     "Asetek": ["Asetek SimSports", "Asetek La Prima Forte wheel"],
+    # Gamepad / controller brands (separate category, own news & forum feeds)
+    "GameSir": ["GameSir controller", "GameSir G7 Pro Tarantula"],
+    "Flydigi": ["Flydigi controller", "Flydigi Vader Apex", "飞智 手柄"],
+    "SCUF": ["SCUF Gaming controller", "SCUF Omega Valor"],
+    "8BitDo": ["8BitDo controller", "8BitDo Ultimate Pro 3", "八位堂 手柄"],
+    "BEITONG": ["BEITONG controller", "BEITONG PanGu Kunpeng", "北通 手柄"],
+    "PDP": ["PDP gaming controller", "PDP REALMz Afterglow"],
+    "PowerA": ["PowerA controller", "PowerA Fusion Battle Dragon"],
+}
+
+# Brands monitored via gamepad-specific feeds/Reddit instead of sim-racing sites
+GAMEPAD_BRANDS = {
+    "GameSir", "Flydigi", "SCUF", "8BitDo", "BEITONG", "PDP", "PowerA",
+}
+
+# Brand alias keywords for filtering gamepad feeds (English word-boundary +
+# Chinese substring matching). Keeps short names like "PDP" precise.
+GAMEPAD_BRAND_ALIASES = {
+    "GameSir": ["GameSir", "盖世小鸡"],
+    "Flydigi": ["Flydigi", "飞智", "Vader", "Apex"],
+    "SCUF": ["SCUF"],
+    "8BitDo": ["8BitDo", "八位堂"],
+    "BEITONG": ["BEITONG", "Betop", "北通"],
+    "PDP": ["PDP"],
+    "PowerA": ["PowerA", "Power A"],
+}
+
+# Gamepad / controller news & review RSS feeds (direct requests, all verified 200)
+# Covers PC / Xbox / PlayStation / Switch / mobile & PR newswires.
+GAMEPAD_FEEDS = {
+    "GamingTrend": {
+        "feed": "https://gamingtrend.com/tag/controllers/feed/",
+    },
+    "PC Gamer": {
+        "feed": "https://www.pcgamer.com/rss/",
+    },
+    "PureXbox": {
+        "feed": "https://www.purexbox.com/feeds/news",
+    },
+    "Nintendo Life": {
+        "feed": "https://www.nintendolife.com/feeds/news",
+    },
+    "Push Square": {
+        "feed": "https://www.pushsquare.com/feeds/news",
+    },
+    "GameSpot": {
+        "feed": "https://www.gamespot.com/feeds/news/",
+    },
+    "Eurogamer": {
+        "feed": "https://www.eurogamer.net/feed",
+    },
+    "Android Central": {
+        "feed": "https://www.androidcentral.com/feed",
+    },
+    "Windows Central": {
+        "feed": "https://www.windowscentral.com/feeds.xml",
+    },
+    "GameWire": {
+        "feed": "http://www.gamewire.com/feed/",
+    },
 }
 
 # Bing News RSS — same queries as Google News, different search engine
@@ -107,6 +168,7 @@ COMPETITOR_QUERIES = {
 
 # Reddit RSS — uses .rss endpoint (different from .json which gets 403)
 REDDIT_SUBS = "simracing+simracingdevices"
+GAMEPAD_REDDIT_SUBS = "Controller+Gamesir+GPDL+8bitdo+scufgaming+dualsense+SteamController"
 REDDIT_RSS_BASE = "https://www.reddit.com/r/{subs}/search.rss"
 
 # Sim Racing news sites — direct RSS feeds (no BrowserAct needed)
@@ -659,19 +721,69 @@ def crawl_sim_racing_sites(brand, days=7):
 
 
 # ---------------------------------------------------------------------------
+# Gamepad / controller news sites RSS (via direct requests)
+# ---------------------------------------------------------------------------
+def _match_brand_text(text, keywords):
+    """Match brand aliases: word-boundary for ASCII, substring for CJK."""
+    for kw in keywords:
+        if any(0x4e00 <= ord(ch) <= 0x9fff for ch in kw):
+            if kw in text:
+                return True
+        elif re.search(r"\b" + re.escape(kw) + r"\b", text, re.IGNORECASE):
+            return True
+    return False
+
+
+def crawl_gamepad_sites(brand, days=7):
+    """Fetch gamepad news sites RSS, filtered by brand aliases.
+
+    Args:
+        brand: Brand name (e.g., "GameSir", "8BitDo") for keyword filtering.
+        days: Only include items from the past N days.
+
+    Returns list of news items.
+    """
+    keywords = GAMEPAD_BRAND_ALIASES.get(brand, [brand])
+    all_items = []
+
+    for site_name, feed_config in GAMEPAD_FEEDS.items():
+        url = feed_config.get("feed")
+        if not url:
+            continue
+        logger.info("Fetching gamepad feed %s: %s", site_name, brand)
+        content = fetch_rss_direct(url, source_name=site_name)
+        if not content:
+            continue
+
+        items = parse_generic_rss(content, days=days, source_name=site_name)
+        matched = [
+            it for it in items
+            if _match_brand_text(f"{it['title']} {it['description']}", keywords)
+        ]
+        if matched:
+            logger.info("%s: got %d items for '%s'", site_name, len(matched), brand)
+            all_items.extend(matched)
+        time.sleep(0.3)
+
+    return all_items
+
+
+# ---------------------------------------------------------------------------
 # Reddit RSS (via BrowserAct stealth-extract — .rss endpoint avoids 403)
 # ---------------------------------------------------------------------------
-def crawl_reddit_rss(query, days=7):
+def crawl_reddit_rss(query, days=7, subs=None):
     """Fetch Reddit search RSS — direct request first, BrowserAct as fallback.
 
     Uses .rss endpoint which is different from the .json endpoint that gets 403.
-    Searches in r/simracing + r/simracingdevices.
+    Searches in r/simracing + r/simracingdevices by default; gamepad brands
+    use controller-focused subreddits.
 
     Returns list of news items.
     """
     encoded = requests.utils.quote(query)
+    sub_list = subs or REDDIT_SUBS
     url = (
-        f"https://www.reddit.com/r/{REDDIT_SUBS}/search.rss"
+        f"https://www.reddit.com/r/{sub_list}/search.rss"
         f"?q={encoded}&restrict_sr=1&sort=new&t=week&limit=25"
     )
 
@@ -946,8 +1058,10 @@ def compile_competitor_data(week_start, week_end):
     Data sources per brand:
       1. Google News RSS (via BrowserAct)
       2. Bing News RSS (via direct requests)
-      3. Sim Racing news sites (TraxionGG, GTPlanet, SimRacing604)
-      4. Reddit RSS (via BrowserAct)
+      3. Vertical news sites:
+         - Sim-racing brands: TraxionGG, BoxThisLap, SimRacingSetup, etc.
+         - Gamepad brands: GamingTrend, PC Gamer, PureXbox, Nintendo Life, etc.
+      4. Reddit RSS (via BrowserAct; controller subs for gamepad brands)
 
     Returns (data_dict, summary_string).
     """
@@ -977,15 +1091,19 @@ def compile_competitor_data(week_start, week_end):
                     all_items.append(item)
             time.sleep(0.5)
 
-        # 3. Sim Racing news sites
-        sr_items = crawl_sim_racing_sites(brand, days=7)
-        for item in sr_items:
+        # 3. Vertical news sites (sim racing vs gamepad)
+        if brand in GAMEPAD_BRANDS:
+            site_items = crawl_gamepad_sites(brand, days=7)
+        else:
+            site_items = crawl_sim_racing_sites(brand, days=7)
+        for item in site_items:
             if item["title"] not in seen_titles:
                 seen_titles.add(item["title"])
                 all_items.append(item)
 
-        # 4. Reddit RSS
-        reddit_items = crawl_reddit_rss(brand, days=7)
+        # 4. Reddit RSS (controller-focused subs for gamepad brands)
+        reddit_subs = GAMEPAD_REDDIT_SUBS if brand in GAMEPAD_BRANDS else None
+        reddit_items = crawl_reddit_rss(brand, days=7, subs=reddit_subs)
         for item in reddit_items:
             if item["title"] not in seen_titles:
                 seen_titles.add(item["title"])
