@@ -32,3 +32,5 @@ python -m unittest discover -s tests -v
 ```
 
 测试使用临时数据库和模拟抓取响应，不访问外网。
+
+图表库 Chart.js 4.4.0 及 MIT 许可随静态文件提供，无需浏览器访问第三方 CDN。
