@@ -14,7 +14,9 @@ os.environ["SENTIMENT_DB_PATH"] = str(Path(TMP.name) / "test.db")
 os.environ["SENTIMENT_SKIP_AUTOSEED"] = "1"
 import app
 import browser_act_scraper as scraper
-from observations import week_observations
+from observations import week_observations, completed_week, lookback_days
+from datetime import datetime, timezone
+import crawler
 
 REPORT = {"week_start":"2026-12-21", "week_end":"2026-12-27", "overall_summary":"test",
           "mention_count": 10, "positive_pct":50, "neutral_pct":40, "negative_pct":10}
@@ -58,6 +60,26 @@ class TestSentiment(unittest.TestCase):
                  {"title":"Old","pub_date":"2026-12-20T23:59:59Z"},
                  {"title":"Undated"}]
         self.assertEqual(len(week_observations(items, REPORT["week_start"], REPORT["week_end"])),1)
+
+    def test_closed_week_and_syndication_dedup(self):
+        now=datetime(2026,12,28,9,0,tzinfo=timezone.utc)
+        self.assertEqual(completed_week(now),("2026-12-21","2026-12-27"))
+        self.assertEqual(lookback_days("2026-12-21",now),8)
+        items=[{"title":"Roundup - BoxThisLap","source":"BoxThisLap","pub_date":"2026-12-24T01:00:00Z","description":"Roundup"},
+               {"title":"Roundup","source":"BoxThisLap","pub_date":"2026-12-24T01:00:00Z","description":"Independent news mentions MOZA products in detail."}]
+        rows=week_observations(items,"2026-12-21","2026-12-27")
+        self.assertEqual(len(rows),1)
+        self.assertIn("MOZA",rows[0]["description"])
+        self.assertEqual(crawler._generate_risks(1,0,[])[0]["level"],"yellow")
+        self.assertEqual(self.client.get("/healthz").status_code,200)
+
+    def test_monday_job_keeps_completed_week(self):
+        with patch.object(app,"get_current_week",return_value=("2026-12-21","2026-12-27")), \
+             patch.object(crawler,"compile_moza_weekly_report",return_value=None) as compile_report, \
+             patch.object(app,"ensure_current_competitor_data") as comp:
+            app.ensure_current_week_data()
+            compile_report.assert_called_once_with("2026-12-21","2026-12-27")
+            comp.assert_called_once_with("2026-12-21","2026-12-27")
 
     def test_dry_run_does_not_save_or_sync(self):
         with patch.object(scraper, "compile_moza_report", return_value=REPORT), \

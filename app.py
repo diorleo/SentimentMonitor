@@ -15,6 +15,7 @@ from pathlib import Path
 
 from flask import Flask, render_template, request, jsonify
 from apscheduler.schedulers.background import BackgroundScheduler
+from observations import completed_week
 
 # ---------------------------------------------------------------------------
 # App setup
@@ -542,18 +543,8 @@ def generate_mock_week(week_start_str, week_end_str, variant=0):
 
 
 def get_current_week():
-    """Return (week_start, week_end) for the CURRENT week (Monday–Sunday).
-
-    Previously this returned the most recently *completed* week, which did not
-    match the week label produced by browser_act_scraper.py (current Mon–Sun).
-    That mismatch caused the auto-fill to write a different week than the
-    scraper, so the same period could appear twice / never line up. Both sides
-    now use the current Monday–Sunday convention.
-    """
-    today = datetime.now()
-    monday = today - timedelta(days=today.weekday())
-    sunday = monday + timedelta(days=6)
-    return monday.strftime("%Y-%m-%d"), sunday.strftime("%Y-%m-%d")
+    """Compatibility name: report the most recently completed UTC week."""
+    return completed_week()
 
 
 def ensure_current_week_data():
@@ -569,7 +560,8 @@ def ensure_current_week_data():
             (ws, we)
         ).fetchone()[0]
     if exists:
-        return  # Already has data for this week
+        ensure_current_competitor_data(ws, we)
+        return  # MOZA already has data; competitor refresh is independent.
 
     # --- Try real crawler ---
     try:
@@ -1395,6 +1387,17 @@ def api_competitor_ingest():
 # ---------------------------------------------------------------------------
 # Routes — Pages
 # ---------------------------------------------------------------------------
+@app.get("/healthz")
+def healthz():
+    """Readiness check without network, writes or credentials."""
+    try:
+        with db_conn() as conn:
+            conn.execute("SELECT 1 FROM weekly_reports LIMIT 1").fetchone()
+        return jsonify(status="ok", service="sentiment-monitor", commit=os.environ.get("RENDER_GIT_COMMIT", "")[:12])
+    except sqlite3.Error:
+        return jsonify(status="unavailable", service="sentiment-monitor"), 503
+
+
 @app.route("/")
 def index():
     return render_template("index.html")
@@ -1465,9 +1468,9 @@ def _bg_seed_data():
 if not SKIP_AUTOSEED:
     threading.Thread(target=_bg_seed_data, daemon=True).start()
 
-    scheduler = BackgroundScheduler()
+    scheduler = BackgroundScheduler(timezone="UTC")
     scheduler.add_job(weekly_refresh, "cron", day_of_week="mon", hour=9, minute=0,
-                      id="weekly_refresh")
+                      id="weekly_refresh", coalesce=True, max_instances=1, misfire_grace_time=3600)
     scheduler.start()
 
 if __name__ == "__main__":

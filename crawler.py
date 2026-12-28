@@ -15,14 +15,16 @@ If all sources fail, compile functions return None so app.py falls back to mock.
 """
 import re
 import time
+import threading
 import logging
 import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from collections import defaultdict
 
 import requests
-from observations import week_observations
+from observations import week_observations, lookback_days
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +100,10 @@ REQUEST_TIMEOUT = 15  # seconds per HTTP request
 REDDIT_DELAY = 2      # seconds between Reddit API calls
 NEWS_DELAY = 1        # seconds between Google News calls
 MAX_PER_BRAND = 4     # max updates per competitor per week
+GOOGLE_INTERVAL = 2.0
+_GOOGLE_LOCK = threading.Lock()
+_GOOGLE_NEXT_AT = 0.0
+_GOOGLE_BLOCK_UNTIL = 0.0
 TOTAL_BUDGET = 80     # max seconds for a full crawl (keeps Render startup under timeout)
 
 REDDIT_SUBS = "simracing+simracingdevices"
@@ -127,11 +133,13 @@ SIM_RACING_FEEDS = {
         "feed": "https://forum.studio-397.com/index.php?forums/-/index.rss",
     },
     "GTPlanet": {
-        "feed": "https://www.gtplanet.net/forum/forums/-/index.rss",
+        "feed": "https://www.gtplanet.net/feed/",
     },
     "SimRacing604": {
         "feed": "https://simracing604.com/feed/",
     },
+    "FSElite": {"feed":"https://fselite.net/feed/"},
+    "MSFS Addons": {"feed":"https://msfsaddons.com/feed/"},
 }
 
 # Search queries
@@ -257,23 +265,42 @@ def crawl_reddit(query, limit=25):
 # ---------------------------------------------------------------------------
 # Google News crawler
 # ---------------------------------------------------------------------------
-def crawl_google_news(query, days=7):
+def crawl_google_news(query, days=7, week_start=None, week_end=None):
     """Search Google News RSS for items matching *query* within the past *days*.
 
     Returns a list of dicts:
         {title, description, pub_date, source, link}
     """
+    if week_start and week_end:
+        before = date.fromisoformat(week_end) + timedelta(days=1)
+        after = date.fromisoformat(week_start) - timedelta(days=1)
+        query += f" after:{after.isoformat()} before:{before.isoformat()}"
     encoded = requests.utils.quote(query)
     url = (
         f"https://news.google.com/rss/search?q={encoded}"
         f"&hl=en-US&gl=US&ceid=US:en"
     )
+    global _GOOGLE_NEXT_AT, _GOOGLE_BLOCK_UNTIL
     try:
-        resp = requests.get(
-            url,
-            headers={"User-Agent": USER_AGENT},
-            timeout=REQUEST_TIMEOUT,
-        )
+        # Respect the public endpoint's request pacing and any rate limit.
+        # Serialize this one host even when callers collect brands in parallel.
+        with _GOOGLE_LOCK:
+            if time.monotonic() < _GOOGLE_BLOCK_UNTIL:
+                logger.warning("Google News rate-limited; skipping further requests this run")
+                return []
+            delay = _GOOGLE_NEXT_AT - time.monotonic()
+            if delay > 0:
+                time.sleep(delay)
+            resp = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=REQUEST_TIMEOUT)
+            _GOOGLE_NEXT_AT = time.monotonic() + GOOGLE_INTERVAL
+            if resp.status_code == 429:
+                try:
+                    cooldown = max(60, int(resp.headers.get("Retry-After", 60)))
+                except (ValueError, TypeError):
+                    cooldown = 60
+                _GOOGLE_BLOCK_UNTIL = time.monotonic() + cooldown
+                logger.warning("Google News rate limit returned; backing off for %s seconds", cooldown)
+                return []
         resp.raise_for_status()
         root = ET.fromstring(resp.content)
         cutoff = datetime.now() - timedelta(days=days)
@@ -379,7 +406,7 @@ def crawl_sim_racing_sites(brand, days=7):
     """
     brand_keywords = [brand.lower()]
     if brand == "MOZA":
-        brand_keywords.extend(["moza racing", "r5", "r9", "r12", "r16"])
+        brand_keywords.extend(["moza racing"])
 
     cutoff = datetime.now() - timedelta(days=days)
     all_items = []
@@ -410,11 +437,10 @@ def crawl_sim_racing_sites(brand, days=7):
                     source = site_name
                     link = item.findtext("link", "") or ""
 
-                    # Brand keyword filter (only for general feeds, not search endpoints)
-                    if not is_search:
-                        combined = (title + " " + desc).lower()
-                        if not any(kw in combined for kw in brand_keywords):
-                            continue
+                    # A search result is not itself proof of a brand mention.
+                    if not any(re.search(r"(?<!\w)" + re.escape(kw) + r"(?!\w)", title+" "+desc, re.I)
+                               for kw in brand_keywords):
+                        continue
 
                     # Date filter
                     pub_date = None
@@ -517,13 +543,9 @@ def _extract_sentiment_samples(reddit_posts, news_items, top_n=3):
 def _generate_risks(total, neg_pct, top_topics):
     """Generate risk alerts from sentiment distribution."""
     risks = []
-    if total == 0:
-        risks.append({
-            "level": "green",
-            "content": "本周未监测到显著讨论，社区活跃度较低",
-            "source": "全渠道监控",
-        })
-        return risks
+    if total < 10:
+        return [{"level":"yellow","content":f"仅获取 {total} 条已核实样本；覆盖不足，无法判断整体品牌舆情。",
+                 "source":"样本覆盖率"}]
 
     if neg_pct >= 20:
         risks.append({
@@ -549,10 +571,8 @@ def _generate_risks(total, neg_pct, top_topics):
 def _generate_actions(pos_pct, neg_pct, top_topics, total):
     """Generate action items based on findings."""
     actions = []
-    if total == 0:
-        actions.append("本周社区讨论较少，建议主动发布内容提升品牌声量")
-        actions.append("持续监测各渠道舆情动态")
-        return actions
+    if total < 10:
+        return ["优先补充已授权的独立社区与媒体来源，扩大可核实样本。", "对具体负面反馈逐条复核，不根据小样本推断整体趋势。"]
 
     if neg_pct >= 15 and top_topics:
         actions.append(
@@ -588,6 +608,10 @@ def _generate_moza_summary(mention_count, pos_pct, neu_pct, neg_pct, top_topics,
             "建议主动发布产品动态和社区内容以提升品牌声量。"
         )
 
+    if mention_count < 10:
+        return (f"本周仅监测到 {mention_count} 条已核实 MOZA 提及，来源：{'、'.join(sources)}。"
+                f"样本情绪占比：正面 {pos_pct}%，中性 {neu_pct}%，负面 {neg_pct}%。"
+                "样本数量及来源覆盖有限，不能代表总体品牌口碑。")
     if pos_pct > 50:
         sentiment_desc = "偏向正面"
     elif neg_pct > 20:
@@ -677,16 +701,16 @@ def compile_moza_weekly_report(week_start, week_end):
     time.sleep(REDDIT_DELAY)
 
     # --- Google News ---
-    news = crawl_google_news("MOZA racing sim wheel", days=7)
-    if news:
-        all_news.extend(news)
-        sources.add("Google News")
-        source_counts["Google News"] = source_counts.get("Google News", 0) + len(news)
-    time.sleep(NEWS_DELAY)
+    days = lookback_days(week_start)
+    for query in ("MOZA racing sim wheel", '"MOZA Racing"', "MOZA flight simulator"):
+        news = crawl_google_news(query, days=days, week_start=week_start, week_end=week_end)
+        if news:
+            all_news.extend(news)
+        time.sleep(NEWS_DELAY)
 
     # --- Bing News ---
     if time.time() - crawl_start < TOTAL_BUDGET:
-        bing_news = crawl_bing_news("MOZA racing sim wheel", days=7)
+        bing_news = crawl_bing_news("MOZA racing sim wheel", days=days)
         if bing_news:
             all_news.extend(bing_news)
             sources.add("Bing News")
@@ -695,7 +719,7 @@ def compile_moza_weekly_report(week_start, week_end):
 
     # --- Sim Racing news sites ---
     if time.time() - crawl_start < TOTAL_BUDGET:
-        sr_news = crawl_sim_racing_sites("MOZA", days=7)
+        sr_news = crawl_sim_racing_sites("MOZA", days=days)
         if sr_news:
             all_news.extend(sr_news)
             for item in sr_news:
@@ -704,7 +728,8 @@ def compile_moza_weekly_report(week_start, week_end):
                 source_counts[src] = source_counts.get(src, 0) + 1
 
     # Count only the requested Monday–Sunday period, not rolling seven days.
-    unique = week_observations(all_posts + all_news, week_start, week_end)
+    explicit = [i for i in all_posts+all_news if re.search(r"\bmoza\b", _combined_text(i), re.I)]
+    unique = week_observations(explicit, week_start, week_end)
     all_posts = [item for item in unique if item.get("subreddit")]
     all_news = [item for item in unique if not item.get("subreddit")]
     source_counts = {}
@@ -768,60 +793,36 @@ def compile_competitor_updates(week_start, week_end):
     crawl_start = time.time()
 
     result = {}
+    days = lookback_days(week_start)
 
-    for brand, query in COMPETITOR_QUERIES.items():
-        # Check time budget
-        elapsed = time.time() - crawl_start
-        if elapsed > TOTAL_BUDGET:
-            logger.warning("[Crawler] Time budget exceeded (%.1fs), stopping early", elapsed)
-            result.setdefault(brand, [])
-            break
-
-        posts = crawl_reddit(query, limit=15)
-        time.sleep(REDDIT_DELAY)
-
-        news_query = query if brand in GAMEPAD_BRANDS else f"{brand} sim racing"
-        news = crawl_google_news(news_query, days=7)
-        time.sleep(NEWS_DELAY)
-
-        # Bing News
-        bing_news = crawl_bing_news(news_query, days=7)
-        if bing_news:
-            news.extend(bing_news)
-        time.sleep(0.5)
-
-        # Sim Racing news sites (not applicable to gamepad brands)
-        if brand not in GAMEPAD_BRANDS:
-            sr_news = crawl_sim_racing_sites(brand, days=7)
-            if sr_news:
-                news.extend(sr_news)
-
-        all_items = week_observations(posts + news, week_start, week_end)
-
-        if not all_items:
-            result[brand] = []
-            logger.info("[Crawler] %s: no data found", brand)
-            continue
-
-        # Process and categorize
+    def collect(brand, query):
+        # Every configured brand gets a date-bounded search; no early brands
+        # exhaust the entire time budget. Public RSS only, no unauthorized
+        # attempts to retry restricted community APIs.
+        news_query = query if brand in GAMEPAD_BRANDS else (
+            query + " flight simulator" if brand in {"WINCTRL","VIRPIL"} else (query if "sim racing" in query else query + " sim racing"))
+        items = crawl_google_news(news_query, days=days, week_start=week_start, week_end=week_end)
+        pattern = r"(?<!\w)" + re.escape(brand) + r"(?!\w)"
+        items = [i for i in items if re.search(pattern, _combined_text(i), re.I)]
+        valid = week_observations(items, week_start, week_end)
         updates = []
-        for item in all_items[:MAX_PER_BRAND]:
+        for item in valid[:MAX_PER_BRAND]:
             text = _combined_text(item)
             if not text.strip():
                 continue
-            category = _categorize_update(text)
             label, _ = analyze_sentiment(text)
+            updates.append((_categorize_update(text), _truncate(text, 200),
+                            item.get("source","Google News"), label))
+        return brand, updates
 
-            sub = item.get("subreddit", "")
-            if sub:
-                source = f"Reddit/r/{sub}"
-            else:
-                source = item.get("source", "Google News")
-
-            updates.append((category, _truncate(text, 200), source, label))
-
-        result[brand] = updates
-        logger.info("[Crawler] %s: %d updates", brand, len(updates))
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(collect, brand, query) for brand,query in COMPETITOR_QUERIES.items()]
+        for future in as_completed(futures):
+            brand, updates = future.result()
+            logger.info("[Crawler] %s: %d verified updates", brand, len(updates))
+            if updates:
+                # Missing observations are not fabricated zero counts.
+                result[brand] = updates
 
     elapsed = time.time() - crawl_start
     logger.info("[Crawler] Competitor crawl finished in %.1fs", elapsed)
@@ -832,5 +833,5 @@ def compile_competitor_updates(week_start, week_end):
         logger.warning("[Crawler] No competitor data found from any source")
         return None, None
 
-    summary = _generate_competitor_summary(result)
+    summary = _generate_competitor_summary(result) + f" 本次仅有 {len(result)}/{len(COMPETITOR_QUERIES)} 个品牌获得已核实样本，每品牌最多展示 4 条样本；未覆盖品牌不代表零讨论。"
     return result, summary
