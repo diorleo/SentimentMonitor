@@ -22,6 +22,7 @@ Architecture:
     → format as dashboard JSON → POST to Render /api/ingest + /api/competitors/ingest
 """
 import json
+import tempfile
 import os
 import re
 import sys
@@ -35,6 +36,7 @@ from email.utils import parsedate_to_datetime
 from collections import defaultdict
 
 import requests
+from observations import published_at, week_observations
 
 # Try to import VADER for sentiment analysis
 try:
@@ -888,6 +890,13 @@ def compile_moza_report(week_start, week_end):
             active_sources.add("Reddit")
             source_counts["Reddit"] = source_counts.get("Reddit", 0) + 1
 
+    all_news = week_observations(all_news, week_start, week_end)
+    source_counts = {}
+    for item in all_news:
+        src = item.get("source") or "News"
+        source_counts[src] = source_counts.get(src, 0) + 1
+    active_sources = set(source_counts)
+
     if not all_news:
         logger.warning("No MOZA news found from any source")
         return None
@@ -896,7 +905,7 @@ def compile_moza_report(week_start, week_end):
                 len(all_news), ", ".join(sorted(active_sources)))
 
     # Sort by date (newest first)
-    all_news.sort(key=lambda x: x.get("pub_date", ""), reverse=True)
+    all_news.sort(key=published_at, reverse=True)
 
     # Sentiment analysis
     sentiments = []
@@ -1109,6 +1118,7 @@ def compile_competitor_data(week_start, week_end):
                 seen_titles.add(item["title"])
                 all_items.append(item)
 
+        all_items = week_observations(all_items, week_start, week_end)
         if not all_items:
             result[brand] = []
             logger.info("%s: no news found from any source", brand)
@@ -1117,7 +1127,7 @@ def compile_competitor_data(week_start, week_end):
         logger.info("%s: %d total unique items", brand, len(all_items))
 
         # Sort by date
-        all_items.sort(key=lambda x: x.get("pub_date", ""), reverse=True)
+        all_items.sort(key=published_at, reverse=True)
 
         # Process top items
         updates = []
@@ -1173,11 +1183,16 @@ def compile_competitor_data(week_start, week_end):
 # ---------------------------------------------------------------------------
 # Push to Render
 # ---------------------------------------------------------------------------
+def _ingest_headers():
+    token = os.environ.get("SENTIMENT_INGEST_TOKEN")
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
 def push_moza_report(base_url, report):
     """POST MOZA report to Render /api/ingest."""
     url = f"{base_url}/api/ingest"
     try:
-        resp = requests.post(url, json=report, timeout=PUSH_TIMEOUT)
+        resp = requests.post(url, json=report, timeout=PUSH_TIMEOUT, headers=_ingest_headers())
         if resp.status_code == 200:
             logger.info("MOZA report pushed successfully to %s", url)
             return True
@@ -1226,7 +1241,7 @@ def push_competitor_data(base_url, week_start, week_end, comp_data, summary):
     }
 
     try:
-        resp = requests.post(url, json=payload, timeout=PUSH_TIMEOUT)
+        resp = requests.post(url, json=payload, headers=_ingest_headers(), timeout=PUSH_TIMEOUT)
         if resp.status_code == 200:
             logger.info("Competitor data pushed successfully to %s", url)
             return True
@@ -1261,20 +1276,26 @@ def load_ledger():
             if isinstance(data, dict):
                 data.setdefault("reports", {})
                 data.setdefault("competitors", {})
+                if not isinstance(data["reports"], dict) or not isinstance(data["competitors"], dict):
+                    raise ValueError("Invalid ledger sections")
                 return data
         except Exception as e:
-            logger.warning("Could not read ledger %s: %s", LEDGER_PATH, e)
+            raise RuntimeError(f"Existing ledger is unreadable; refusing to overwrite {LEDGER_PATH}") from e
+        raise ValueError("Existing ledger must be a JSON object")
     return {"reports": {}, "competitors": {}}
 
 
 def save_ledger(ledger):
     """Persist the ledger to disk (creating data/ if needed)."""
+    os.makedirs(os.path.dirname(LEDGER_PATH), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(LEDGER_PATH))
     try:
-        os.makedirs(os.path.dirname(LEDGER_PATH), exist_ok=True)
-        with open(LEDGER_PATH, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(ledger, f, ensure_ascii=False, indent=2)
-    except Exception as e:
-        logger.warning("Could not write ledger %s: %s", LEDGER_PATH, e)
+        os.replace(tmp, LEDGER_PATH)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 def sync_history(base_url, ledger):
@@ -1298,7 +1319,7 @@ def sync_history(base_url, ledger):
 
     url = f"{base_url}/api/history/sync"
     try:
-        resp = requests.post(url, json=payload, timeout=PUSH_TIMEOUT * 3)
+        resp = requests.post(url, json=payload, headers=_ingest_headers(), timeout=PUSH_TIMEOUT * 3)
         if resp.status_code == 200:
             logger.info("History ledger synced (%d report-weeks, %d competitor-weeks) to %s",
                         len(reports), len(payload.get("competitors", [])), url)
@@ -1337,6 +1358,7 @@ def main():
     logger.info("Week: %s ~ %s", ws, we)
 
     ledger = load_ledger()
+    updated = False
 
     # Scrape MOZA data
     if not args.competitors_only:
@@ -1345,18 +1367,19 @@ def main():
             logger.info("MOZA report compiled successfully")
             report.setdefault("data_source", "real")
             ledger["reports"][ws] = report
+            updated = True
             if args.dry_run:
                 logger.info("[Dry run] Would push MOZA report:\n%s",
                             json.dumps(report, indent=2, ensure_ascii=False)[:500])
-            else:
-                push_moza_report(base_url, report)
+
         else:
             logger.warning("No MOZA data found")
 
     # Scrape competitor data
     if not args.moza_only:
         comp_data, summary = compile_competitor_data(ws, we)
-        if comp_data:
+        if comp_data and any(comp_data.values()):
+            updated = True
             logger.info("Competitor data compiled successfully")
             ledger["competitors"][ws] = {
                 "week_start": ws,
@@ -1375,21 +1398,21 @@ def main():
                 logger.info("[Dry run] Would push competitor data")
                 for brand, updates in comp_data.items():
                     logger.info("  %s: %d updates", brand, len(updates))
-            else:
-                push_competitor_data(base_url, ws, we, comp_data, summary)
+
         else:
             logger.warning("No competitor data found")
 
-    # Persist the ledger and rehydrate Render's history. This is what makes the
-    # trend survive Render's ephemeral filesystem (DB is wiped on redeploy).
+    if args.dry_run:
+        logger.info("Dry run complete; no ledger or server changes.")
+        return 0 if updated else 1
+    if not updated:
+        logger.warning("No fresh data; existing ledger and server unchanged.")
+        return 1
     save_ledger(ledger)
     logger.info("Ledger saved: %d report-weeks, %d competitor-weeks",
                 len(ledger["reports"]), len(ledger["competitors"]))
-    if not args.dry_run:
-        sync_history(base_url, ledger)
-
-    logger.info("Done!")
+    return 0 if sync_history(base_url, ledger) else 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

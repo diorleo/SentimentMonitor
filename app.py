@@ -5,6 +5,9 @@ Author: WorkBuddy
 
 import os
 import json
+import hmac
+import math
+from datetime import date
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timedelta
@@ -21,6 +24,69 @@ BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.environ.get("SENTIMENT_DB_PATH") or (BASE_DIR / "data" / "sentiment.db"))
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
+ALLOW_DEMO = os.environ.get("SENTIMENT_ALLOW_DEMO") == "1"
+
+
+@app.before_request
+def protect_ingestion():
+    if request.method != "POST" or not request.path.startswith("/api/"):
+        return
+    token = os.environ.get("SENTIMENT_INGEST_TOKEN")
+    if token and not hmac.compare_digest(request.headers.get("Authorization", ""), f"Bearer {token}"):
+        return jsonify(error="Authorization required"), 401
+
+
+def _validate_week(data):
+    if not isinstance(data, dict):
+        raise ValueError("Expected JSON object")
+    try:
+        start = date.fromisoformat(data["week_start"])
+        end = date.fromisoformat(data["week_end"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("week_start and week_end must be ISO dates") from None
+    if start.weekday() != 0 or end - start != timedelta(days=6):
+        raise ValueError("Expected a Monday–Sunday reporting week")
+
+
+def _validate_report(data):
+    _validate_week(data)
+    if not isinstance(data.get("overall_summary", ""), str):
+        raise ValueError("overall_summary must be text")
+    for field in ("mention_count", "mention_change", "positive_pct", "neutral_pct", "negative_pct"):
+        value = data.get(field, 0)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError(f"Invalid {field}")
+        if field == "mention_count" and (value < 0 or int(value) != value):
+            raise ValueError("mention_count must be a nonnegative integer")
+        if field.endswith("_pct") and not 0 <= value <= 100:
+            raise ValueError(f"Invalid {field}")
+    for field in ("topics", "risks", "sentiments"):
+        if not isinstance(data.get(field, []), list) or any(not isinstance(x, dict) for x in data.get(field, [])):
+            raise ValueError(f"{field} must be a list of objects")
+    actions = data.get("actions", [])
+    if not isinstance(actions, list) or any(not isinstance(x, (str, dict)) for x in actions):
+        raise ValueError("actions must be a list")
+
+
+def _payload():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        raise ValueError("Expected JSON object")
+    return data
+
+
+@app.errorhandler(ValueError)
+def bad_payload(exc):
+    return jsonify(error=str(exc)), 400
+
+
+@app.errorhandler(sqlite3.InterfaceError)
+@app.errorhandler(sqlite3.ProgrammingError)
+def invalid_database_value(exc):
+    app.logger.warning("Invalid data: %s", exc)
+    return jsonify(error="Invalid payload value"), 400
+
 
 # ---------------------------------------------------------------------------
 # Database helpers
@@ -29,7 +95,7 @@ def get_db():
     conn = sqlite3.connect(str(DB_PATH), timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute("PRAGMA busy_timeout=30000")
     return conn
 
 
@@ -235,47 +301,21 @@ def _insert_weekly_report(week_start_str, week_end_str, v, data_source="mock"):
     Returns the report ID.
     """
     with db_conn() as conn:
-        exists = conn.execute(
-            "SELECT id FROM weekly_reports WHERE week_start=? AND week_end=?",
+        conn.execute("BEGIN IMMEDIATE")
+        existing = conn.execute(
+            "SELECT id,data_source FROM weekly_reports WHERE week_start=? AND week_end=?",
             (week_start_str, week_end_str)
         ).fetchone()
-        if exists:
-            return exists["id"]
-
-        cursor = conn.execute(
-            """INSERT INTO weekly_reports
-               (week_start, week_end, overall_summary, mention_count,
-                mention_change, positive_pct, neutral_pct, negative_pct,
-                data_source, sources)
-               VALUES (?,?,?,?,?,?,?,?,?,?)""",
-            (week_start_str, week_end_str, v["summary"],
-             v["mention_count"], v["change"],
-             v["pos"], v["neu"], v["neg"], data_source,
-             _sources_to_json(v.get("sources")))
-        )
-        rid = cursor.lastrowid
-
-        for t in v["topics"]:
-            conn.execute(
-                "INSERT INTO hot_topics (report_id, rank, topic, summary) VALUES (?,?,?,?)",
-                (rid, t["rank"], t["topic"], t["summary"])
-            )
-        for r in v["risks"]:
-            conn.execute(
-                "INSERT INTO risk_alerts (report_id, level, content, source) VALUES (?,?,?,?)",
-                (rid, r["level"], r["content"], r["source"])
-            )
-        for s in v["sentiments"]:
-            conn.execute(
-                "INSERT INTO sentiment_samples (report_id, sentiment, viewpoint, source) VALUES (?,?,?,?)",
-                (rid, s["sentiment"], s["viewpoint"], s["source"])
-            )
-        for a in v["actions"]:
-            conn.execute(
-                "INSERT INTO action_items (report_id, action_text) VALUES (?,?)",
-                (rid, a)
-            )
-        return rid
+        if existing and (existing["data_source"] == "real" or data_source != "real"):
+            return existing["id"]
+        return _upsert_weekly_report(conn, {
+            "week_start": week_start_str, "week_end": week_end_str,
+            "overall_summary": v["summary"], "mention_count": v["mention_count"],
+            "mention_change": v["change"], "positive_pct": v["pos"],
+            "neutral_pct": v["neu"], "negative_pct": v["neg"], "data_source": data_source,
+            "sources": v.get("sources"), "topics": v["topics"], "risks": v["risks"],
+            "sentiments": v["sentiments"], "actions": v["actions"],
+        })
 
 
 _DEFAULT_COMPETITOR_COLORS = dict(_COMPETITOR_BRANDS)
@@ -336,8 +376,9 @@ def _insert_competitor_data(conn, week_start, week_end, data_dict, summary,
         )
 
     conn.execute(
-        """INSERT OR IGNORE INTO competitor_summaries (week_start, week_end, summary)
-           VALUES (?,?,?)""",
+        """INSERT INTO competitor_summaries (week_start, week_end, summary)
+           VALUES (?,?,?)
+           ON CONFLICT(week_start, week_end) DO UPDATE SET summary=excluded.summary""",
         (week_start, week_end, summary)
     )
 
@@ -524,7 +565,7 @@ def ensure_current_week_data():
     ws, we = get_current_week()
     with db_conn() as conn:
         exists = conn.execute(
-            "SELECT COUNT(*) FROM weekly_reports WHERE week_start=? AND week_end=?",
+            "SELECT COUNT(*) FROM weekly_reports WHERE week_start=? AND week_end=? AND data_source='real'",
             (ws, we)
         ).fetchone()[0]
     if exists:
@@ -543,6 +584,10 @@ def ensure_current_week_data():
     except Exception as e:
         app.logger.warning(f"[Crawler] MOZA crawl failed, falling back to mock: {e}")
 
+    if not ALLOW_DEMO:
+        app.logger.warning("No real MOZA data available; leaving week unfilled")
+        ensure_current_competitor_data(ws, we)
+        return
     # --- Fallback: mock data ---
     with db_conn() as conn:
         total = conn.execute("SELECT COUNT(*) FROM weekly_reports").fetchone()[0]
@@ -557,7 +602,7 @@ def seed_mock_data():
     """Seed initial data if DB is completely empty, then fill current week."""
     with db_conn() as conn:
         cnt = conn.execute("SELECT COUNT(*) FROM weekly_reports").fetchone()[0]
-    if cnt == 0:
+    if cnt == 0 and ALLOW_DEMO:
         # Generate one historical week so there's trend context
         today = datetime.now()
         days_since_monday = today.weekday()
@@ -780,7 +825,7 @@ def ensure_current_competitor_data(week_start, week_end):
 
         # Check if this week's data already exists
         cnt = conn.execute(
-            "SELECT COUNT(*) FROM competitor_updates WHERE week_start=? AND week_end=?",
+            "SELECT COUNT(*) FROM competitor_weekly_counts WHERE week_start=? AND week_end=? AND data_source='real'",
             (week_start, week_end)
         ).fetchone()[0]
         if cnt > 0:
@@ -795,13 +840,21 @@ def ensure_current_competitor_data(week_start, week_end):
         real_data, real_summary = compile_competitor_updates(week_start, week_end)
         if real_data is not None:
             with db_conn() as conn:
-                _insert_competitor_data(conn, week_start, week_end, real_data, real_summary)
+                # Recheck under a writer lock in case external ingest finished
+                # while the crawler was still fetching.
+                conn.execute("BEGIN IMMEDIATE")
+                if not conn.execute("SELECT 1 FROM competitor_weekly_counts WHERE week_start=? AND week_end=? AND data_source='real'", (week_start, week_end)).fetchone():
+                    conn.execute("DELETE FROM competitor_updates WHERE week_start=? AND week_end=?", (week_start, week_end))
+                    _insert_competitor_data(conn, week_start, week_end, real_data, real_summary)
             app.logger.info(f"[AutoFill] Crawled real competitor data for {week_start} ~ {week_end}")
             return
         app.logger.warning("[Crawler] No real competitor data found, falling back to mock")
     except Exception as e:
         app.logger.warning(f"[Crawler] Competitor crawl failed, falling back to mock: {e}")
 
+    if not ALLOW_DEMO:
+        app.logger.warning("No real competitor data available; leaving week unfilled")
+        return
     # --- Fallback: mock data ---
     mock_data, summary = get_competitor_mock_updates(variant=total)
     with db_conn() as conn:
@@ -815,7 +868,7 @@ def seed_competitor_mock_data():
     with db_conn() as conn:
         cnt = conn.execute("SELECT COUNT(*) FROM competitor_updates").fetchone()[0]
 
-    if cnt == 0:
+    if cnt == 0 and ALLOW_DEMO:
         # Generate one historical week so there's trend context
         today = datetime.now()
         days_since_monday = today.weekday()
@@ -854,6 +907,7 @@ def weekly_refresh():
             conn.execute(f"DELETE FROM weekly_reports WHERE id IN ({placeholders})", old_ids)
             app.logger.info(f"[Scheduler] Cleaned {len(old_ids)} reports (older than 2 years)")
 
+        conn.execute("DELETE FROM competitor_weekly_counts WHERE week_end < date('now', '-730 days')")
         # Prune competitor data older than 2 years as well
         conn.execute(
             "DELETE FROM competitor_updates WHERE week_end < date('now', '-730 days')"
@@ -880,6 +934,7 @@ def api_reports():
             if i + 1 < len(reports):
                 prev = reports[i + 1]
                 if (r["data_source"] == "real" and prev["data_source"] == "real"
+                        and date.fromisoformat(r["week_start"]) - date.fromisoformat(prev["week_start"]) == timedelta(days=7)
                         and prev["mention_count"] and prev["mention_count"] > 0):
                     r_dict["mention_change"] = round(
                         (r["mention_count"] - prev["mention_count"]) / prev["mention_count"] * 100, 1
@@ -957,12 +1012,14 @@ def api_ingest():
         ]
     }
     """
-    data = request.get_json(force=True)
+    data = _payload()
 
     required = ["week_start", "week_end", "overall_summary"]
     for field in required:
         if field not in data:
             return jsonify({"error": f"Missing field: {field}"}), 400
+
+    _validate_report(data)
 
     # NOTE: we intentionally do NOT purge historical mock reports here. Doing so
     # (as the old code did) wiped all previously seeded weeks and left the
@@ -1017,7 +1074,7 @@ def api_history_sync():
                                 # (clears the placeholder week seeded on boot)
         }
     """
-    data = request.get_json(force=True) or {}
+    data = _payload()
     reports = data.get("reports") or []
     if not isinstance(reports, list):
         return jsonify({"error": "'reports' must be a list"}), 400
@@ -1031,11 +1088,25 @@ def api_history_sync():
     if not isinstance(comps, list):
         return jsonify({"error": "'competitors' must be a list"}), 400
 
-    stats = _apply_history_sync(reports, comps, prune_mock=bool(data.get("prune_mock")))
+    if not isinstance(data.get("prune_mock", False), bool):
+        raise ValueError("prune_mock must be boolean")
+    for rep in reports:
+        _validate_report(rep)
+    for comp in comps:
+        _validate_week(comp)
+        if not isinstance(comp.get("data", {}), dict) or not isinstance(comp.get("counts", {}), dict):
+            raise ValueError("Competitor data and counts must be objects")
+        for updates in comp.get("data", {}).values():
+            if not isinstance(updates, list) or any(not isinstance(u, (list, tuple)) or len(u) != 4 or any(not isinstance(v, str) for v in u) for u in updates):
+                raise ValueError("Competitor updates require four text fields")
+        for count in comp.get("counts", {}).values():
+            if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+                raise ValueError("Competitor count must be a nonnegative integer")
+    stats = _apply_history_sync(reports, comps, prune_mock=data.get("prune_mock", False) and bool(reports))
     return jsonify({"status": "ok", **stats})
 
 
-def _apply_history_sync(reports, comps, prune_mock=False):
+def _apply_history_sync(reports, comps, prune_mock=False, preserve_existing=False):
     """Shared body of /api/history/sync (also used by the boot-time rehydrate).
 
     Kept as a plain function so the startup path can restore the ledger without
@@ -1045,6 +1116,11 @@ def _apply_history_sync(reports, comps, prune_mock=False):
     with db_conn() as conn:
         for rep in reports:
             if not rep.get("week_start") or not rep.get("week_end"):
+                continue
+            if preserve_existing and conn.execute(
+                "SELECT 1 FROM weekly_reports WHERE week_start=? AND week_end=? AND data_source='real'",
+                (rep["week_start"], rep["week_end"])
+            ).fetchone():
                 continue
             _upsert_weekly_report(conn, {**rep, "data_source": rep.get("data_source", "real")})
             synced += 1
@@ -1076,6 +1152,11 @@ def _apply_history_sync(reports, comps, prune_mock=False):
             if not comp or not comp.get("week_start") or not comp.get("week_end"):
                 continue
             ws, we = comp["week_start"], comp["week_end"]
+            if preserve_existing and conn.execute(
+                "SELECT 1 FROM competitor_weekly_counts WHERE week_start=? AND week_end=? AND data_source='real'",
+                (ws, we)
+            ).fetchone():
+                continue
             # competitor_updates has no UNIQUE key, so clear that week first to
             # keep repeated syncs idempotent (otherwise rows would duplicate).
             conn.execute(
@@ -1232,12 +1313,25 @@ def api_competitors_history():
 @app.route("/api/competitors/ingest", methods=["POST"])
 def api_competitor_ingest():
     """Ingest competitor tracking data."""
-    data = request.get_json(force=True)
+    data = _payload()
     required = ["week_start", "week_end", "competitors"]
     for field in required:
         if field not in data:
             return jsonify({"error": f"Missing field: {field}"}), 400
 
+    _validate_week(data)
+    competitors = data.get("competitors")
+    if not isinstance(competitors, list):
+        raise ValueError("competitors must be a list")
+    for comp in competitors:
+        if not isinstance(comp, dict) or not isinstance(comp.get("name"), str) or not comp["name"].strip():
+            raise ValueError("Competitor name required")
+        updates = comp.get("updates", [])
+        if not isinstance(updates, list) or any(not isinstance(u, dict) for u in updates):
+            raise ValueError("updates must be a list of objects")
+        count = comp.get("mention_count")
+        if count is not None and (isinstance(count, bool) or not isinstance(count, int) or count < 0):
+            raise ValueError("Invalid mention_count")
     with db_conn() as conn:
         # Ensure competitors exist
         name_to_id = {}
@@ -1344,7 +1438,7 @@ def _rehydrate_from_ledger():
         if not reports:
             app.logger.info("[Rehydrate] Ledger empty, skipping")
             return
-        stats = _apply_history_sync(reports, comps, prune_mock=True)
+        stats = _apply_history_sync(reports, comps, prune_mock=True, preserve_existing=True)
         app.logger.info("[Rehydrate] Restored %d report-weeks / %d competitor-weeks "
                         "from ledger (pruned %d mock)",
                         stats["reports_synced"], stats["competitor_weeks_synced"],

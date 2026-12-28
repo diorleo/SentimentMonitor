@@ -22,6 +22,7 @@ from email.utils import parsedate_to_datetime
 from collections import defaultdict
 
 import requests
+from observations import week_observations
 
 logger = logging.getLogger(__name__)
 
@@ -702,7 +703,16 @@ def compile_moza_weekly_report(week_start, week_end):
                 sources.add(src)
                 source_counts[src] = source_counts.get(src, 0) + 1
 
-    total_items = len(all_posts) + len(all_news)
+    # Count only the requested Monday–Sunday period, not rolling seven days.
+    unique = week_observations(all_posts + all_news, week_start, week_end)
+    all_posts = [item for item in unique if item.get("subreddit")]
+    all_news = [item for item in unique if not item.get("subreddit")]
+    source_counts = {}
+    for item in unique:
+        src = "Reddit" if item.get("subreddit") else item.get("source", "News")
+        source_counts[src] = source_counts.get(src, 0) + 1
+    sources = set(source_counts)
+    total_items = len(unique)
     if total_items == 0:
         logger.warning("[Crawler] No data found from any source")
         return None
@@ -786,7 +796,7 @@ def compile_competitor_updates(week_start, week_end):
             if sr_news:
                 news.extend(sr_news)
 
-        all_items = posts + news
+        all_items = week_observations(posts + news, week_start, week_end)
 
         if not all_items:
             result[brand] = []
