@@ -54,3 +54,5 @@ python scripts/merge_verified_week.py --base data/history.json --archive /privat
 归档校验完整性和周区间，拒绝替换冲突周、不为未覆盖品牌制造零提及量。合并后的实测账本保留在私有存储，勿提交公开仓库。持久化存储仍需独立配置。
 
 - 百分比分配采用最大余数法以确保非空样本正面、中性、负面合计 100%；统计仍为观测样本，不代表全渠道整体反馈。单个竞品采集失败不会阻断其他品牌。
+
+免费实例支持以私有环境配置传递 gzip 压缩的账本 JSON：`SENTIMENT_CHECKPOINT_PARTS`、`SENTIMENT_CHECKPOINT_SHA256`（压缩数据的 SHA-256）、`SENTIMENT_CHECKPOINT_001` 等顺序 base64 分片（单片最多 8192 字符）。与 `SENTIMENT_LEDGER_PATH` 二选一；发现配置缺失/校验失败阻止启动。实际私有值不得提交公开仓库或记录日志。
