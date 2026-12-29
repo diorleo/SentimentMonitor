@@ -53,8 +53,10 @@ def title_key(item):
 def url_key(item):
     raw = item.get("link") or item.get("permalink") or ""
     try:
+        if isinstance(raw, str) and raw.startswith("/r/"):
+            raw = "https://www.reddit.com" + raw
         parsed = urlsplit(raw)
-        if not parsed.netloc:
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
             return ""
         params = [(k,v) for k,v in parse_qsl(parsed.query)
                   if not k.lower().startswith("utm_") and k.lower() not in {"fbclid","gclid"}]
