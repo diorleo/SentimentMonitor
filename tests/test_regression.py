@@ -144,7 +144,8 @@ class TestSentiment(unittest.TestCase):
             return [{"title":"Simagic product announcement", "pub_date":"2026-12-22T00:00:00Z",
                      "source":"Fixture", "description":"Simagic announced a new product"}]
         with patch.object(crawler, "COMPETITOR_QUERIES", {"Fanatec":"Fanatec", "Simagic":"Simagic"}), \
-                patch.object(crawler, "crawl_google_news", side_effect=source):
+                patch.object(crawler, "crawl_google_news", side_effect=source), \
+                patch.object(crawler, "crawl_shared_feeds", return_value=[]):
             result, summary = crawler.compile_competitor_updates("2026-12-21","2026-12-27")
         self.assertEqual(set(result), {"Simagic"})
         self.assertIn("1/2", summary)

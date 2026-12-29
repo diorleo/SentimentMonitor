@@ -18,6 +18,7 @@ import time
 import threading
 import logging
 import xml.etree.ElementTree as ET
+from html import unescape
 from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from collections import defaultdict
@@ -186,13 +187,18 @@ _BUSINESS_KEYWORDS = {
 # ---------------------------------------------------------------------------
 def _strip_html(text):
     """Remove HTML tags from a string."""
-    return re.sub(r"<[^>]+>", "", text).strip()
+    return unescape(re.sub(r"<[^>]+>", " ", str(text or ""))).strip()
 
 
 def _combined_text(item):
     """Extract combined text from a Reddit post or news item."""
-    title = item.get("title", "")
-    body = item.get("body", item.get("description", ""))
+    title = _strip_html(item.get("title"))
+    body = _strip_html(item.get("body") or item.get("description"))
+    # RSS aggregators often repeat the same headline in their description.
+    if not body or body.casefold() == title.casefold() or body.casefold() in title.casefold():
+        return title
+    if body.casefold().startswith(title.casefold()):
+        return body
     return f"{title} {body}".strip()
 
 
@@ -211,7 +217,7 @@ def _truncate(text, max_len=200):
 # ---------------------------------------------------------------------------
 # Reddit crawler
 # ---------------------------------------------------------------------------
-def crawl_reddit(query, limit=25):
+def crawl_reddit(query, limit=100, days=7):
     """Search Reddit for posts matching *query* in the past week.
 
     Returns a list of dicts:
@@ -222,8 +228,8 @@ def crawl_reddit(query, limit=25):
         "q": query,
         "restrict_sr": 1,
         "sort": "new",
-        "t": "week",
-        "limit": limit,
+        "t": "week" if days <= 7 else ("month" if days <= 30 else "year"),
+        "limit": min(100, max(1, limit)),
     }
     try:
         resp = requests.get(
@@ -244,7 +250,7 @@ def crawl_reddit(query, limit=25):
             body = d.get("selftext", "")
             # Filter out posts that don't actually mention the query
             combined = (title + " " + body).lower()
-            if query.lower() not in combined:
+            if not re.search(r"(?<!\w)" + re.escape(query) + r"(?!\w)", combined, re.I):
                 continue
             posts.append({
                 "title": title,
@@ -303,7 +309,7 @@ def crawl_google_news(query, days=7, week_start=None, week_end=None):
                 return []
         resp.raise_for_status()
         root = ET.fromstring(resp.content)
-        cutoff = datetime.now() - timedelta(days=days)
+        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
         items = []
         for item in root.findall(".//item"):
             title = item.findtext("title", "") or ""
@@ -318,8 +324,8 @@ def crawl_google_news(query, days=7, week_start=None, week_end=None):
             if pub_date_str:
                 try:
                     pub_date = parsedate_to_datetime(pub_date_str)
-                    if pub_date and pub_date.tzinfo:
-                        pub_date = pub_date.replace(tzinfo=None)
+                    if pub_date and not pub_date.tzinfo:
+                        pub_date = pub_date.replace(tzinfo=timezone.utc)
                 except Exception:
                     pass
             if pub_date and pub_date < cutoff:
@@ -357,7 +363,7 @@ def crawl_bing_news(query, days=7):
         )
         resp.raise_for_status()
         root = ET.fromstring(resp.content)
-        cutoff = datetime.now() - timedelta(days=days)
+        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
         items = []
         for item in root.findall(".//item"):
             title = item.findtext("title", "") or ""
@@ -371,8 +377,8 @@ def crawl_bing_news(query, days=7):
             if pub_date_str:
                 try:
                     pub_date = parsedate_to_datetime(pub_date_str)
-                    if pub_date and pub_date.tzinfo:
-                        pub_date = pub_date.replace(tzinfo=None)
+                    if pub_date and not pub_date.tzinfo:
+                        pub_date = pub_date.replace(tzinfo=timezone.utc)
                 except Exception:
                     pass
             if pub_date and pub_date < cutoff:
@@ -408,7 +414,7 @@ def crawl_sim_racing_sites(brand, days=7):
     if brand == "MOZA":
         brand_keywords.extend(["moza racing"])
 
-    cutoff = datetime.now() - timedelta(days=days)
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
     all_items = []
 
     for site_name, feed_config in SIM_RACING_FEEDS.items():
@@ -447,8 +453,8 @@ def crawl_sim_racing_sites(brand, days=7):
                     if pub_date_str:
                         try:
                             pub_date = parsedate_to_datetime(pub_date_str)
-                            if pub_date and pub_date.tzinfo:
-                                pub_date = pub_date.replace(tzinfo=None)
+                            if pub_date and not pub_date.tzinfo:
+                                pub_date = pub_date.replace(tzinfo=timezone.utc)
                         except Exception:
                             pass
                     if pub_date and pub_date < cutoff:
@@ -467,6 +473,30 @@ def crawl_sim_racing_sites(brand, days=7):
 
     logger.info("Sim Racing sites: found %d items for '%s'", len(all_items), brand)
     return all_items
+
+
+def crawl_shared_feeds():
+    """One request per publisher for all brands, using only public general RSS.
+    Source failures remain isolated, and exact-week filtering happens later.
+    """
+    def fetch(site, url):
+        try:
+            response = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=8)
+            response.raise_for_status()
+            root = ET.fromstring(response.content)
+            return [{"title": item.findtext("title", ""),
+                     "description": _strip_html(item.findtext("description", "")),
+                     "pub_date": item.findtext("pubDate", ""),
+                     "link": item.findtext("link", ""), "source": site}
+                    for item in root.findall(".//item")]
+        except (requests.RequestException, ET.ParseError, ValueError) as exc:
+            logger.warning("Shared RSS %s unavailable: %s", site, type(exc).__name__)
+            return []
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(fetch, site, config["feed"])
+                   for site, config in SIM_RACING_FEEDS.items() if config.get("feed")]
+        return [item for future in as_completed(futures) for item in future.result()]
 
 
 # ---------------------------------------------------------------------------
@@ -527,15 +557,16 @@ def _extract_sentiment_samples(reddit_posts, news_items, top_n=3):
         if len(samples) >= top_n:
             break
 
-    # Fill remaining
+    # Fill remaining without repeating an already displayed observation.
+    used = {(sample["viewpoint"], sample["source"]) for sample in samples}
     for label, score, text, source in scored:
         if len(samples) >= top_n:
             break
-        samples.append({
-            "sentiment": label,
-            "viewpoint": _truncate(text, 200),
-            "source": source,
-        })
+        key = (_truncate(text, 200), source)
+        if key in used:
+            continue
+        used.add(key)
+        samples.append({"sentiment": label, "viewpoint": key[0], "source": source})
 
     return samples
 
@@ -705,8 +736,9 @@ def compile_moza_weekly_report(week_start, week_end):
     source_counts = {}  # source name -> mention count (for the source-distribution panel)
     crawl_start = time.time()
 
-    # --- Reddit ---
-    posts = crawl_reddit(MOZA_QUERY, limit=25)
+    days = lookback_days(week_start)
+    # Request a sufficiently broad window; week_observations validates UTC dates.
+    posts = crawl_reddit(MOZA_QUERY, limit=100, days=days)
     if posts:
         all_posts.extend(posts)
         sources.add("Reddit")
@@ -714,7 +746,6 @@ def compile_moza_weekly_report(week_start, week_end):
     time.sleep(REDDIT_DELAY)
 
     # --- Google News ---
-    days = lookback_days(week_start)
     for query in ("MOZA racing sim wheel", '"MOZA Racing"', "MOZA flight simulator"):
         news = crawl_google_news(query, days=days, week_start=week_start, week_end=week_end)
         if news:
@@ -805,6 +836,7 @@ def compile_competitor_updates(week_start, week_end):
 
     result = {}
     days = lookback_days(week_start)
+    shared = crawl_shared_feeds()
 
     def collect(brand, query):
         # Every configured brand gets a date-bounded search; no early brands
@@ -812,7 +844,12 @@ def compile_competitor_updates(week_start, week_end):
         # attempts to retry restricted community APIs.
         news_query = query if brand in GAMEPAD_BRANDS else (
             query + " flight simulator" if brand in {"WINCTRL","VIRPIL"} else (query if "sim racing" in query else query + " sim racing"))
-        items = crawl_google_news(news_query, days=days, week_start=week_start, week_end=week_end)
+        try:
+            news = crawl_google_news(news_query, days=days, week_start=week_start, week_end=week_end)
+        except Exception:
+            logger.exception("Google News failed for %s; using shared publisher feeds", brand)
+            news = []
+        items = (news or []) + shared
         pattern = r"(?<!\w)" + re.escape(brand) + r"(?!\w)"
         items = [i for i in items if re.search(pattern, _combined_text(i), re.I)]
         valid = week_observations(items, week_start, week_end)
