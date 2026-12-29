@@ -16,6 +16,7 @@ import app
 import browser_act_scraper as scraper
 from observations import week_observations, completed_week, lookback_days
 from datetime import datetime, timezone
+from concurrent.futures import ThreadPoolExecutor
 import crawler
 
 REPORT = {"week_start":"2026-12-21", "week_end":"2026-12-27", "overall_summary":"test",
@@ -80,6 +81,24 @@ class TestSentiment(unittest.TestCase):
             app.ensure_current_week_data()
             compile_report.assert_called_once_with("2026-12-21","2026-12-27")
             comp.assert_called_once_with("2026-12-21","2026-12-27")
+
+    def test_sqlite_journal_and_concurrent_reads_writes(self):
+        with app.db_conn() as conn:
+            self.assertEqual(conn.execute("PRAGMA journal_mode").fetchone()[0], "delete")
+        def task(i):
+            client = app.app.test_client()
+            if i % 3 == 0:
+                response = client.post("/api/ingest", json={**REPORT, "mention_count": i})
+            elif i % 3 == 1:
+                response = client.get("/api/history")
+            else:
+                response = client.get("/healthz")
+            return response.status_code
+        with ThreadPoolExecutor(max_workers=6) as executor:
+            self.assertEqual(list(executor.map(task, range(60))), [200] * 60)
+        with app.db_conn() as conn:
+            self.assertEqual(conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM weekly_reports").fetchone()[0], 1)
 
     def test_dry_run_does_not_save_or_sync(self):
         with patch.object(scraper, "compile_moza_report", return_value=REPORT), \
