@@ -6,6 +6,8 @@ Author: WorkBuddy
 import os
 import json
 import hmac
+import gzip
+import io
 import math
 from datetime import date
 import sqlite3
@@ -17,6 +19,7 @@ from pathlib import Path
 from flask import Flask, render_template, request, jsonify
 from apscheduler.schedulers.background import BackgroundScheduler
 from observations import completed_week
+from private_checkpoint import read_checkpoint
 
 # ---------------------------------------------------------------------------
 # App setup
@@ -1442,16 +1445,28 @@ SKIP_AUTOSEED = os.environ.get("SENTIMENT_SKIP_AUTOSEED") == "1"
 
 def _rehydrate_from_ledger():
     """Restore a versioned ledger before serving traffic; preserve real stored weeks."""
-    configured = os.environ.get("SENTIMENT_LEDGER_PATH")
-    ledger_path = Path(configured or (BASE_DIR / "data" / "history.json"))
-    if not ledger_path.is_file():
-        if configured:
-            raise FileNotFoundError("Configured sentiment ledger is unavailable")
-        app.logger.info("[Rehydrate] No bundled ledger, skipping")
-        return
+    file_config = os.environ.get("SENTIMENT_LEDGER_PATH")
+    env_config = any(k.startswith("SENTIMENT_CHECKPOINT_") for k in os.environ)
+    configured = file_config or env_config
+    ledger_path = Path(file_config or (BASE_DIR / "data" / "history.json"))
     try:
-        with open(ledger_path, encoding="utf-8") as f:
-            ledger = json.load(f)
+        payload = read_checkpoint("SENTIMENT_CHECKPOINT")
+        if payload is not None:
+            if file_config:
+                raise ValueError("Multiple sentiment checkpoint sources configured")
+            with gzip.GzipFile(fileobj=io.BytesIO(payload), mode="rb") as stream:
+                raw = stream.read(8 * 1024 * 1024 + 1)
+            if len(raw) > 8 * 1024 * 1024:
+                raise ValueError("Checkpoint ledger is oversized")
+            ledger = json.loads(raw)
+        else:
+            if not ledger_path.is_file():
+                if configured:
+                    raise FileNotFoundError("Configured sentiment ledger is unavailable")
+                app.logger.info("[Rehydrate] No bundled ledger, skipping")
+                return
+            with open(ledger_path, encoding="utf-8") as f:
+                ledger = json.load(f)
         if not isinstance(ledger, dict):
             raise ValueError("Ledger must be an object")
 
