@@ -1,5 +1,8 @@
 """Offline regressions for ingest, ledger durability and reporting weeks."""
 import json
+import base64
+import gzip
+import hashlib
 import os
 import sys
 import tempfile
@@ -114,6 +117,21 @@ class TestSentiment(unittest.TestCase):
                 self.assertEqual(app._rehydrate_from_ledger()["reports_synced"], 1)
                 self.assertEqual(app._rehydrate_from_ledger()["reports_synced"], 0)
                 self.assertEqual(len(self.client.get("/api/history").json), 1)
+
+    def test_chunked_private_checkpoint_restore(self):
+        payload = gzip.compress(json.dumps({"reports":{REPORT["week_start"]:REPORT},"competitors":{}}).encode(),mtime=0)
+        encoded = base64.b64encode(payload).decode()
+        parts = [encoded[i:i+100] for i in range(0,len(encoded),100)]
+        prefix = "SENTIMENT_CHECKPOINT"
+        env = {prefix+"_PARTS":str(len(parts)),prefix+"_SHA256":hashlib.sha256(payload).hexdigest(),
+               **{f"{prefix}_{i:03d}":p for i,p in enumerate(parts,1)}}
+        with patch.dict(os.environ,env):
+            self.assertEqual(app._rehydrate_from_ledger()["reports_synced"],1)
+            self.assertEqual(app._rehydrate_from_ledger()["reports_synced"],0)
+            with patch.dict(os.environ,{prefix+"_SHA256":"0"*64}):
+                with self.assertRaisesRegex(ValueError,"checksum"):
+                    app._rehydrate_from_ledger()
+            self.assertEqual(len(self.client.get("/api/history").json),1)
 
     def test_percentages_sum_and_competitor_source_isolation(self):
         self.assertEqual(crawler.sentiment_percentages(1, 1, 1), (34, 33, 33))
