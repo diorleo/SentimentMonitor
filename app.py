@@ -9,6 +9,7 @@ import hmac
 import math
 from datetime import date
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -27,6 +28,9 @@ DB_PATH = Path(os.environ.get("SENTIMENT_DB_PATH") or (BASE_DIR / "data" / "sent
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
 ALLOW_DEMO = os.environ.get("SENTIMENT_ALLOW_DEMO") == "1"
+# The web worker and background crawler share one small SQLite database.
+# Serialize complete transactions in this process and use rollback journaling.
+DB_LOCK = threading.RLock()
 
 
 @app.before_request
@@ -95,8 +99,12 @@ def invalid_database_value(exc):
 def get_db():
     conn = sqlite3.connect(str(DB_PATH), timeout=30)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=30000")
+    try:
+        conn.execute("PRAGMA busy_timeout=30000")
+        conn.execute("PRAGMA synchronous=FULL")
+    except Exception:
+        conn.close()
+        raise
     return conn
 
 
@@ -111,20 +119,28 @@ def db_conn():
     the "database is locked" errors that appear when two connections are open
     at once.
     """
-    conn = get_db()
-    try:
-        yield conn
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
+    # No concurrent SQLite connections from the scheduler and HTTP threads.
+    # The network fetch happens outside these short transactions.
+    with DB_LOCK:
+        conn = get_db()
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
 
 def init_db():
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+    # Configure journal mode once, before the scheduler or HTTP worker starts.
+    # Avoid WAL/checkpoint interactions observed in the Render deployment.
     with db_conn() as conn:
+        mode = conn.execute("PRAGMA journal_mode=DELETE").fetchone()[0]
+        if mode.lower() != "delete":
+            raise RuntimeError("Could not initialize SQLite rollback journal")
         conn.executescript("""
             CREATE TABLE IF NOT EXISTS weekly_reports (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1393,6 +1409,10 @@ def healthz():
     try:
         with db_conn() as conn:
             conn.execute("SELECT 1 FROM weekly_reports LIMIT 1").fetchone()
+            conn.execute("SELECT 1 FROM competitor_weekly_counts LIMIT 1").fetchone()
+            check = conn.execute("PRAGMA quick_check(1)").fetchone()[0]
+            if check != "ok":
+                return jsonify(status="unavailable", service="sentiment-monitor"), 503
         return jsonify(status="ok", service="sentiment-monitor", commit=os.environ.get("RENDER_GIT_COMMIT", "")[:12])
     except sqlite3.Error:
         return jsonify(status="unavailable", service="sentiment-monitor"), 503
@@ -1406,8 +1426,6 @@ def index():
 # ---------------------------------------------------------------------------
 # Startup
 # ---------------------------------------------------------------------------
-import threading
-
 init_db()
 
 # Set SENTIMENT_SKIP_AUTOSEED=1 to skip the background crawl/seed and the
@@ -1457,8 +1475,6 @@ def _bg_seed_data():
     timeouts.
     """
     try:
-        # Rehydrate FIRST so the seeded placeholder week can't shadow real data.
-        _rehydrate_from_ledger()
         seed_mock_data()
         seed_competitor_mock_data()
     except Exception as e:
@@ -1466,6 +1482,9 @@ def _bg_seed_data():
 
 
 if not SKIP_AUTOSEED:
+    # Restore the small versioned ledger before accepting traffic; only the
+    # externally bound crawl belongs in the background thread.
+    _rehydrate_from_ledger()
     threading.Thread(target=_bg_seed_data, daemon=True).start()
 
     scheduler = BackgroundScheduler(timezone="UTC")
