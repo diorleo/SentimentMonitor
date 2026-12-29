@@ -100,6 +100,37 @@ class TestSentiment(unittest.TestCase):
             self.assertEqual(conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM weekly_reports").fetchone()[0], 1)
 
+    def test_private_ledger_recovery_is_validated_and_idempotent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ledger.json"
+            with patch.dict(os.environ, {"SENTIMENT_LEDGER_PATH": str(path)}):
+                with self.assertRaises(FileNotFoundError):
+                    app._rehydrate_from_ledger()
+                path.write_text(json.dumps({"reports": {"wrong-week": REPORT}, "competitors": {}}))
+                with self.assertRaises(ValueError):
+                    app._rehydrate_from_ledger()
+                self.assertEqual(self.client.get("/api/history").json, [])
+                path.write_text(json.dumps({"reports": {REPORT["week_start"]: REPORT}, "competitors": {}}))
+                self.assertEqual(app._rehydrate_from_ledger()["reports_synced"], 1)
+                self.assertEqual(app._rehydrate_from_ledger()["reports_synced"], 0)
+                self.assertEqual(len(self.client.get("/api/history").json), 1)
+
+    def test_percentages_sum_and_competitor_source_isolation(self):
+        self.assertEqual(crawler.sentiment_percentages(1, 1, 1), (34, 33, 33))
+        self.assertEqual(crawler.sentiment_percentages(0, 0, 0), (0, 0, 0))
+        for counts in [(1, 3, 5), (0, 1, 8), (100, 17, 18)]:
+            self.assertEqual(sum(crawler.sentiment_percentages(*counts)), 100)
+        def source(query, **kwargs):
+            if "Fanatec" in query:
+                raise RuntimeError("one source failure")
+            return [{"title":"Simagic product announcement", "pub_date":"2026-12-22T00:00:00Z",
+                     "source":"Fixture", "description":"Simagic announced a new product"}]
+        with patch.object(crawler, "COMPETITOR_QUERIES", {"Fanatec":"Fanatec", "Simagic":"Simagic"}), \
+                patch.object(crawler, "crawl_google_news", side_effect=source):
+            result, summary = crawler.compile_competitor_updates("2026-12-21","2026-12-27")
+        self.assertEqual(set(result), {"Simagic"})
+        self.assertIn("1/2", summary)
+
     def test_dry_run_does_not_save_or_sync(self):
         with patch.object(scraper, "compile_moza_report", return_value=REPORT), \
              patch.object(scraper, "load_ledger", return_value={"reports":{},"competitors":{}}), \
