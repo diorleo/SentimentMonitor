@@ -11,7 +11,7 @@ Performs sentiment analysis (VADER if available, keyword-based fallback)
 and formats data into the dashboard's expected structure.
 
 All network calls have timeouts and graceful error handling.
-If all sources fail, compile functions return None so app.py falls back to mock.
+If all sources fail, compile functions return None; production retains existing data.
 """
 import re
 import time
@@ -540,6 +540,19 @@ def _extract_sentiment_samples(reddit_posts, news_items, top_n=3):
     return samples
 
 
+def sentiment_percentages(pos, neu, neg):
+    """Largest-remainder rounding: nonempty sample proportions sum to 100."""
+    counts = (pos, neu, neg)
+    total = sum(counts)
+    if not total:
+        return (0, 0, 0)
+    pcts = [100 * n // total for n in counts]
+    order = sorted(range(3), key=lambda i: (-(100 * counts[i] % total), i))
+    for i in order[:100 - sum(pcts)]:
+        pcts[i] += 1
+    return tuple(pcts)
+
+
 def _generate_risks(total, neg_pct, top_topics):
     """Generate risk alerts from sentiment distribution."""
     risks = []
@@ -562,8 +575,8 @@ def _generate_risks(total, neg_pct, top_topics):
     else:
         risks.append({
             "level": "green",
-            "content": "本周舆情整体健康，负面讨论占比处于低位",
-            "source": "全渠道监控",
+            "content": "本周已采集样本中负面占比较低；来源覆盖仍有限",
+            "source": "已采集样本",
         })
     return risks
 
@@ -604,8 +617,8 @@ def _generate_moza_summary(mention_count, pos_pct, neu_pct, neg_pct, top_topics,
     """Build the overall_summary text for the MOZA weekly report."""
     if mention_count == 0:
         return (
-            "本周未监测到 MOZA 品牌相关讨论，社区活跃度较低。"
-            "建议主动发布产品动态和社区内容以提升品牌声量。"
+            "本周未获取到符合条件的 MOZA 样本，无法判断社区活跃度。"
+            "建议核查采集覆盖率和数据源。"
         )
 
     if mention_count < 10:
@@ -624,7 +637,7 @@ def _generate_moza_summary(mention_count, pos_pct, neu_pct, neg_pct, top_topics,
     parts = [
         f"本周 MOZA 舆情共监测到 {mention_count} 条提及，"
         f"来源包括 {source_desc}。"
-        f"整体情绪{sentiment_desc}，"
+        f"样本情绪{sentiment_desc}，"
         f"正面占比 {pos_pct}%，中性占比 {neu_pct}%，负面占比 {neg_pct}%。",
     ]
 
@@ -634,9 +647,9 @@ def _generate_moza_summary(mention_count, pos_pct, neu_pct, neg_pct, top_topics,
     if neg_pct > 20:
         parts.append("负面讨论占比较高，需重点关注用户反馈并制定改善方案。")
     elif pos_pct > 60:
-        parts.append("社区整体反馈积极，品牌口碑良好。")
+        parts.append("已采集样本中正面反馈较多，不代表全网品牌口碑。")
     else:
-        parts.append("舆情整体平稳，建议持续关注社区动态。")
+        parts.append("已采集样本情绪相对平稳，建议继续监测。")
 
     return "".join(parts)
 
@@ -751,9 +764,7 @@ def compile_moza_weekly_report(week_start, week_end):
     neu = sum(1 for s, _ in sentiments if s == "neutral")
     neg = sum(1 for s, _ in sentiments if s == "negative")
 
-    pos_pct = round(pos / total * 100) if total else 0
-    neu_pct = round(neu / total * 100) if total else 0
-    neg_pct = round(neg / total * 100) if total else 0
+    pos_pct, neu_pct, neg_pct = sentiment_percentages(pos, neu, neg)
 
     # --- Structure ---
     topics = _extract_topics(all_posts, all_news)
@@ -816,9 +827,13 @@ def compile_competitor_updates(week_start, week_end):
         return brand, updates
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        futures = [pool.submit(collect, brand, query) for brand,query in COMPETITOR_QUERIES.items()]
+        futures = {pool.submit(collect, brand, query): brand for brand,query in COMPETITOR_QUERIES.items()}
         for future in as_completed(futures):
-            brand, updates = future.result()
+            try:
+                brand, updates = future.result()
+            except Exception:
+                logger.exception("[Crawler] %s source failed; continuing other brands", futures[future])
+                continue
             logger.info("[Crawler] %s: %d verified updates", brand, len(updates))
             if updates:
                 # Missing observations are not fabricated zero counts.

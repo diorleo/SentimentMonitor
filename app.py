@@ -6,6 +6,8 @@ Author: WorkBuddy
 import os
 import json
 import hmac
+import gzip
+import io
 import math
 from datetime import date
 import sqlite3
@@ -17,6 +19,7 @@ from pathlib import Path
 from flask import Flask, render_template, request, jsonify
 from apscheduler.schedulers.background import BackgroundScheduler
 from observations import completed_week
+from private_checkpoint import read_checkpoint
 
 # ---------------------------------------------------------------------------
 # App setup
@@ -1098,6 +1101,15 @@ def api_history_sync():
 
     if not isinstance(data.get("prune_mock", False), bool):
         raise ValueError("prune_mock must be boolean")
+    _validate_history_entries(reports, comps)
+    stats = _apply_history_sync(reports, comps, prune_mock=data.get("prune_mock", False) and bool(reports))
+    return jsonify({"status": "ok", **stats})
+
+
+def _validate_history_entries(reports, comps):
+    """Use the same validation for HTTP ingest and private startup ledgers."""
+    if not isinstance(reports, list) or not isinstance(comps, list):
+        raise ValueError("History sections must be lists")
     for rep in reports:
         _validate_report(rep)
     for comp in comps:
@@ -1110,8 +1122,6 @@ def api_history_sync():
         for count in comp.get("counts", {}).values():
             if isinstance(count, bool) or not isinstance(count, int) or count < 0:
                 raise ValueError("Competitor count must be a nonnegative integer")
-    stats = _apply_history_sync(reports, comps, prune_mock=data.get("prune_mock", False) and bool(reports))
-    return jsonify({"status": "ok", **stats})
 
 
 def _apply_history_sync(reports, comps, prune_mock=False, preserve_existing=False):
@@ -1434,38 +1444,63 @@ SKIP_AUTOSEED = os.environ.get("SENTIMENT_SKIP_AUTOSEED") == "1"
 
 
 def _rehydrate_from_ledger():
-    """Restore the full history from the committed ledger on startup.
-
-    WHY: Render's free tier has an ephemeral filesystem — every restart/redeploy
-    wipes data/sentiment.db. The ledger (data/history.json) is committed to git,
-    so it survives and can rebuild the whole trend series on boot. Without this,
-    history only comes back when the local scraper happens to run.
-    """
-    ledger_path = Path(os.environ.get("SENTIMENT_LEDGER_PATH")
-                       or (BASE_DIR / "data" / "history.json"))
-    if not ledger_path.exists():
-        app.logger.info("[Rehydrate] No ledger at %s, skipping", ledger_path)
-        return
+    """Restore a versioned ledger before serving traffic; preserve real stored weeks."""
+    file_config = os.environ.get("SENTIMENT_LEDGER_PATH")
+    env_config = any(k.startswith("SENTIMENT_CHECKPOINT_") for k in os.environ)
+    configured = file_config or env_config
+    ledger_path = Path(file_config or (BASE_DIR / "data" / "history.json"))
     try:
-        with open(ledger_path, encoding="utf-8") as f:
-            ledger = json.load(f)
-        raw_reports = ledger.get("reports") or {}
-        raw_comps = ledger.get("competitors") or {}
-        # Ledger stores weeks as dicts keyed by week_start; sync expects lists.
-        reports = [raw_reports[k] for k in sorted(raw_reports)] \
-            if isinstance(raw_reports, dict) else list(raw_reports)
-        comps = [raw_comps[k] for k in sorted(raw_comps)] \
-            if isinstance(raw_comps, dict) else list(raw_comps)
-        if not reports:
-            app.logger.info("[Rehydrate] Ledger empty, skipping")
+        payload = read_checkpoint("SENTIMENT_CHECKPOINT")
+        if payload is not None:
+            if file_config:
+                raise ValueError("Multiple sentiment checkpoint sources configured")
+            with gzip.GzipFile(fileobj=io.BytesIO(payload), mode="rb") as stream:
+                raw = stream.read(8 * 1024 * 1024 + 1)
+            if len(raw) > 8 * 1024 * 1024:
+                raise ValueError("Checkpoint ledger is oversized")
+            ledger = json.loads(raw)
+        else:
+            if not ledger_path.is_file():
+                if configured:
+                    raise FileNotFoundError("Configured sentiment ledger is unavailable")
+                app.logger.info("[Rehydrate] No bundled ledger, skipping")
+                return
+            with open(ledger_path, encoding="utf-8") as f:
+                ledger = json.load(f)
+        if not isinstance(ledger, dict):
+            raise ValueError("Ledger must be an object")
+
+        def entries(section):
+            raw = ledger.get(section, {})
+            if isinstance(raw, dict):
+                for key, value in raw.items():
+                    if not isinstance(value, dict) or value.get("week_start") != key:
+                        raise ValueError(f"Invalid ledger week key in {section}")
+                rows = [raw[k] for k in sorted(raw)]
+            elif isinstance(raw, list):
+                rows = raw
+            else:
+                raise ValueError(f"Invalid ledger section: {section}")
+            return rows
+
+        reports, comps = entries("reports"), entries("competitors")
+        _validate_history_entries(reports, comps)
+        for rows in (reports, comps):
+            if len({r["week_start"] for r in rows}) != len(rows):
+                raise ValueError("Duplicate ledger weeks")
+        if not reports and not comps:
+            if configured:
+                raise ValueError("Configured ledger contains no weeks")
             return
-        stats = _apply_history_sync(reports, comps, prune_mock=True, preserve_existing=True)
-        app.logger.info("[Rehydrate] Restored %d report-weeks / %d competitor-weeks "
-                        "from ledger (pruned %d mock)",
-                        stats["reports_synced"], stats["competitor_weeks_synced"],
-                        stats["mock_pruned"])
-    except Exception as e:
-        app.logger.error("[Rehydrate] Failed: %s", e)
+        stats = _apply_history_sync(reports, comps, prune_mock=bool(reports), preserve_existing=True)
+        app.logger.info("[Rehydrate] Restored %d report-weeks / %d competitor-weeks from ledger (pruned %d mock)",
+                        stats["reports_synced"], stats["competitor_weeks_synced"], stats["mock_pruned"])
+        return stats
+    except Exception:
+        app.logger.exception("[Rehydrate] Ledger validation or import failed")
+        # A configured private recovery source must not silently boot empty.
+        if configured:
+            raise
 
 
 def _bg_seed_data():
