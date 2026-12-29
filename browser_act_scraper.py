@@ -22,6 +22,7 @@ Architecture:
     → format as dashboard JSON → POST to Render /api/ingest + /api/competitors/ingest
 """
 import json
+import tempfile
 import os
 import re
 import sys
@@ -35,6 +36,7 @@ from email.utils import parsedate_to_datetime
 from collections import defaultdict
 
 import requests
+from observations import published_at, week_observations, completed_week
 
 # Try to import VADER for sentiment analysis
 try:
@@ -826,358 +828,41 @@ def _categorize_update(text):
 # MOZA report compilation
 # ---------------------------------------------------------------------------
 def compile_moza_report(week_start, week_end):
-    """Scrape multiple sources for MOZA and compile into weekly report format.
-
-    Data sources (in order):
-      1. Google News RSS (via BrowserAct stealth-extract)
-      2. Bing News RSS (via direct requests)
-      3. Sim Racing news sites (TraxionGG, GTPlanet, SimRacing604)
-      4. Reddit RSS (via BrowserAct stealth-extract)
-
-    Returns dict matching dashboard's expected format, or None.
-    """
-    logger.info("=== Compiling MOZA report for %s ~ %s ===", week_start, week_end)
-
-    all_news = []
-    seen_titles = set()
-    active_sources = set()
-    source_counts = {}  # source name -> mention count
-
-    # --- 1. Google News (direct first, BrowserAct fallback) ---
-    for query in MOZA_QUERIES:
-        items = crawl_google_news_rss(query, days=7)
-        for item in items:
-            title = item["title"]
-            if title not in seen_titles:
-                seen_titles.add(title)
-                all_news.append(item)
-                active_sources.add("Google News")
-                source_counts["Google News"] = source_counts.get("Google News", 0) + 1
-        time.sleep(1)
-
-    # --- 2. Bing News (via direct requests) ---
-    for query in MOZA_QUERIES:
-        items = crawl_bing_news(query, days=7)
-        for item in items:
-            title = item["title"]
-            if title not in seen_titles:
-                seen_titles.add(title)
-                all_news.append(item)
-                active_sources.add("Bing News")
-                source_counts["Bing News"] = source_counts.get("Bing News", 0) + 1
-        time.sleep(0.5)
-
-    # --- 3. Sim Racing news sites ---
-    sr_items = crawl_sim_racing_sites("MOZA", days=7)
-    for item in sr_items:
-        title = item["title"]
-        if title not in seen_titles:
-            seen_titles.add(title)
-            all_news.append(item)
-            src = item.get("source", "Sim Racing News")
-            active_sources.add(src)
-            source_counts[src] = source_counts.get(src, 0) + 1
-
-    # --- 4. Reddit RSS (via BrowserAct) ---
-    reddit_items = crawl_reddit_rss("MOZA", days=7)
-    for item in reddit_items:
-        title = item["title"]
-        if title not in seen_titles:
-            seen_titles.add(title)
-            all_news.append(item)
-            active_sources.add("Reddit")
-            source_counts["Reddit"] = source_counts.get("Reddit", 0) + 1
-
-    if not all_news:
-        logger.warning("No MOZA news found from any source")
+    """Use the same verified public-source pipeline as the server."""
+    from crawler import compile_moza_weekly_report
+    report = compile_moza_weekly_report(week_start, week_end)
+    if not report:
         return None
-
-    logger.info("Total unique MOZA mentions: %d from sources: %s",
-                len(all_news), ", ".join(sorted(active_sources)))
-
-    # Sort by date (newest first)
-    all_news.sort(key=lambda x: x.get("pub_date", ""), reverse=True)
-
-    # Sentiment analysis
-    sentiments = []
-    for item in all_news:
-        text = f"{item['title']} {item['description']}"
-        label, score = analyze_sentiment(text)
-        sentiments.append((label, score))
-
-    total = len(all_news)
-    pos = sum(1 for s, _ in sentiments if s == "positive")
-    neu = sum(1 for s, _ in sentiments if s == "neutral")
-    neg = sum(1 for s, _ in sentiments if s == "negative")
-
-    pos_pct = round(pos / total * 100) if total else 0
-    neu_pct = round(neu / total * 100) if total else 0
-    neg_pct = round(neg / total * 100) if total else 0
-
-    # Extract topics (top 5 by recency)
-    topics = []
-    for i, item in enumerate(all_news[:5]):
-        clean_title = _clean_title(item["title"])
-        topics.append({
-            "rank": i + 1,
-            "topic": _truncate(clean_title, 120),
-            "summary": _truncate(item["description"] or clean_title, 180),
-        })
-
-    # Extract sentiment samples — deduplicate by content, pick diverse sentiments
-    scored_items = []
-    seen_texts = set()
-    for item, (label, score) in zip(all_news, sentiments):
-        text = _clean_text(f"{item['title']} {item['description']}")
-        # Remove source suffix from text (e.g., "Article Title - Source Name")
-        text = _clean_title(text)
-        # Deduplicate by first 80 chars
-        text_key = text[:80].lower()
-        if text_key in seen_texts:
-            continue
-        seen_texts.add(text_key)
-        scored_items.append((label, abs(score), text, item["source"]))
-
-    scored_items.sort(key=lambda x: x[1], reverse=True)
-
-    samples = []
-    seen_labels = set()
-    # First pass: pick one of each sentiment type
-    for label, _, text, source in scored_items:
-        if label not in seen_labels:
-            samples.append({
-                "sentiment": label,
-                "viewpoint": _truncate(text, 200),
-                "source": source,
-            })
-            seen_labels.add(label)
-        if len(samples) >= 3:
-            break
-    # If we don't have 3 yet, fill with remaining items
-    if len(samples) < 3:
-        for label, _, text, source in scored_items:
-            if len(samples) >= 3:
-                break
-            if any(s["viewpoint"][:80] == text[:80] for s in samples):
-                continue
-            samples.append({
-                "sentiment": label,
-                "viewpoint": _truncate(text, 200),
-                "source": source,
-            })
-
-    # Generate risks
-    source_desc = "、".join(sorted(active_sources)) if active_sources else "多渠道"
-    risks = []
-    if neg_pct >= 20:
-        risks.append({
-            "level": "red",
-            "content": f"负面讨论占比达 {neg_pct}%，需立即关注并制定应对方案",
-            "source": "全渠道监控",
-        })
-    elif neg_pct >= 10:
-        risks.append({
-            "level": "yellow",
-            "content": f"负面讨论占比 {neg_pct}%，建议持续关注社区反馈",
-            "source": "全渠道监控",
-        })
-    else:
-        risks.append({
-            "level": "green",
-            "content": "本周舆情整体健康，负面讨论占比处于低位",
-            "source": "全渠道监控",
-        })
-
-    # Generate actions (must be list of {"action_text": "..."} objects)
-    actions = []
-    if pos_pct >= 50 and topics:
-        actions.append({"action_text": f'借助"{topics[0]["topic"]}"的正面热度，在社交媒体加大传播力度，扩大品牌声量'})
-    if neg_pct >= 15 and topics:
-        actions.append({"action_text": f'针对"{topics[0]["topic"]}"相关负面反馈，建议产品团队跟进并制定改善方案'})
-    if not actions:
-        # Generate data-driven actions based on actual topics
-        if topics:
-            actions.append({"action_text": f'关注"{topics[0]["topic"]}"相关讨论动态，评估对品牌口碑的潜在影响'})
-        else:
-            actions.append({"action_text": "持续监测社区舆情动态，保持品牌声量稳定"})
-    # Add competitive context if competitor data is available
-    if topics and any("Fanatec" in t["topic"] or "Simagic" in t["topic"] for t in topics):
-        actions.append({"action_text": "关注竞品在相关话题中的动向，及时调整市场策略"})
-    else:
-        actions.append({"action_text": "定期与社区互动，收集用户反馈用于产品迭代"})
-
-    # Generate summary
-    if pos_pct > 50:
-        sentiment_desc = "偏向正面"
-    elif neg_pct > 20:
-        sentiment_desc = "偏向负面"
-    else:
-        sentiment_desc = "相对中性"
-
-    summary = (
-        f"本周 MOZA 舆情共监测到 {total} 条提及，"
-        f"来源包括 {source_desc}。"
-        f"整体情绪{sentiment_desc}，"
-        f"正面占比 {pos_pct}%，中性占比 {neu_pct}%，负面占比 {neg_pct}%。"
-    )
-    if topics:
-        summary += f'本周最热门话题为"{topics[0]["topic"]}"。'
-    if pos_pct > 60:
-        summary += "社区整体反馈积极，品牌口碑良好。"
-    elif neg_pct > 20:
-        summary += "负面讨论占比较高，需重点关注用户反馈。"
-    else:
-        summary += "舆情整体平稳，建议持续关注社区动态。"
-
-    logger.info("MOZA report: %d mentions (%d%% pos / %d%% neu / %d%% neg)",
-                total, pos_pct, neu_pct, neg_pct)
-
-    return {
-        "week_start": week_start,
-        "week_end": week_end,
-        "overall_summary": summary,
-        "mention_count": total,
-        "mention_change": 0,
-        "positive_pct": pos_pct,
-        "neutral_pct": neu_pct,
-        "negative_pct": neg_pct,
-        "topics": topics,
-        "risks": risks,
-        "sentiments": samples,
-        "actions": actions,
-        "sources": source_counts,
-    }
+    return {"week_start":week_start,"week_end":week_end,
+            "overall_summary":report["summary"],"mention_count":report["mention_count"],
+            "mention_change":report["change"],"positive_pct":report["pos"],
+            "neutral_pct":report["neu"],"negative_pct":report["neg"],
+            "topics":report["topics"],"risks":report["risks"],"sentiments":report["sentiments"],
+            "actions":[{"action_text":a} for a in report["actions"]],"sources":report["sources"]}
 
 
 # ---------------------------------------------------------------------------
 # Competitor data compilation
 # ---------------------------------------------------------------------------
 def compile_competitor_data(week_start, week_end):
-    """Scrape multiple sources for competitors and compile into updates format.
-
-    Data sources per brand:
-      1. Google News RSS (via BrowserAct)
-      2. Bing News RSS (via direct requests)
-      3. Vertical news sites:
-         - Sim-racing brands: TraxionGG, BoxThisLap, SimRacingSetup, etc.
-         - Gamepad brands: GamingTrend, PC Gamer, PureXbox, Nintendo Life, etc.
-      4. Reddit RSS (via BrowserAct; controller subs for gamepad brands)
-
-    Returns (data_dict, summary_string).
-    """
-    logger.info("=== Compiling competitor data for %s ~ %s ===", week_start, week_end)
-
-    result = {}
-
-    for brand, queries in COMPETITOR_QUERIES.items():
-        all_items = []
-        seen_titles = set()
-
-        # 1. Google News
-        for query in queries:
-            items = crawl_google_news_rss(query, days=7)
-            for item in items:
-                if item["title"] not in seen_titles:
-                    seen_titles.add(item["title"])
-                    all_items.append(item)
-            time.sleep(1)
-
-        # 2. Bing News
-        for query in queries:
-            items = crawl_bing_news(query, days=7)
-            for item in items:
-                if item["title"] not in seen_titles:
-                    seen_titles.add(item["title"])
-                    all_items.append(item)
-            time.sleep(0.5)
-
-        # 3. Vertical news sites (sim racing vs gamepad)
-        if brand in GAMEPAD_BRANDS:
-            site_items = crawl_gamepad_sites(brand, days=7)
-        else:
-            site_items = crawl_sim_racing_sites(brand, days=7)
-        for item in site_items:
-            if item["title"] not in seen_titles:
-                seen_titles.add(item["title"])
-                all_items.append(item)
-
-        # 4. Reddit RSS (controller-focused subs for gamepad brands)
-        reddit_subs = GAMEPAD_REDDIT_SUBS if brand in GAMEPAD_BRANDS else None
-        reddit_items = crawl_reddit_rss(brand, days=7, subs=reddit_subs)
-        for item in reddit_items:
-            if item["title"] not in seen_titles:
-                seen_titles.add(item["title"])
-                all_items.append(item)
-
-        if not all_items:
-            result[brand] = []
-            logger.info("%s: no news found from any source", brand)
-            continue
-
-        logger.info("%s: %d total unique items", brand, len(all_items))
-
-        # Sort by date
-        all_items.sort(key=lambda x: x.get("pub_date", ""), reverse=True)
-
-        # Process top items
-        updates = []
-        seen_content = set()
-        for item in all_items[:4]:  # max 4 per brand
-            text = _clean_text(f"{item['title']} {item['description']}")
-            # Remove source suffix from text
-            text = _clean_title(text)
-            if not text.strip():
-                continue
-            # Deduplicate by first 80 chars
-            content_key = text[:80].lower()
-            if content_key in seen_content:
-                continue
-            seen_content.add(content_key)
-            category = _categorize_update(text)
-            label, _ = analyze_sentiment(text)
-            source = item.get("source", "Google News")
-            updates.append((category, _truncate(text, 200), source, label))
-
-        result[brand] = updates
-        logger.info("%s: %d updates", brand, len(updates))
-
-    # Generate summary
-    total_updates = sum(len(v) for v in result.values())
-    if total_updates == 0:
-        return None, None
-
-    parts = []
-    for brand, updates in result.items():
-        if not updates:
-            parts.append(f"{brand}本周暂无显著公开动态")
-            continue
-        pos = sum(1 for _, _, _, s in updates if s == "positive")
-        neg = sum(1 for _, _, _, s in updates if s == "negative")
-        notable = _clean_text(updates[0][1])[:80] if updates else ""
-
-        if pos > neg:
-            tone = "社区反馈偏正面"
-        elif neg > pos:
-            tone = "出现一些负面讨论"
-        else:
-            tone = "动态平稳"
-
-        parts.append(f"{brand}本周{tone}" + (f"，主要动态：{notable}" if notable else ""))
-
-    summary = "本周竞品动态：" + "；".join(parts) + "。"
-    summary += "MOZA 需持续关注竞品产品发布和社区反馈，保持竞争力。"
-
-    return result, summary
+    """Share the server's date-bounded public competitor collector."""
+    from crawler import compile_competitor_updates
+    return compile_competitor_updates(week_start, week_end)
 
 
 # ---------------------------------------------------------------------------
 # Push to Render
 # ---------------------------------------------------------------------------
+def _ingest_headers():
+    token = os.environ.get("SENTIMENT_INGEST_TOKEN")
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
 def push_moza_report(base_url, report):
     """POST MOZA report to Render /api/ingest."""
     url = f"{base_url}/api/ingest"
     try:
-        resp = requests.post(url, json=report, timeout=PUSH_TIMEOUT)
+        resp = requests.post(url, json=report, timeout=PUSH_TIMEOUT, headers=_ingest_headers())
         if resp.status_code == 200:
             logger.info("MOZA report pushed successfully to %s", url)
             return True
@@ -1226,7 +911,7 @@ def push_competitor_data(base_url, week_start, week_end, comp_data, summary):
     }
 
     try:
-        resp = requests.post(url, json=payload, timeout=PUSH_TIMEOUT)
+        resp = requests.post(url, json=payload, headers=_ingest_headers(), timeout=PUSH_TIMEOUT)
         if resp.status_code == 200:
             logger.info("Competitor data pushed successfully to %s", url)
             return True
@@ -1261,20 +946,26 @@ def load_ledger():
             if isinstance(data, dict):
                 data.setdefault("reports", {})
                 data.setdefault("competitors", {})
+                if not isinstance(data["reports"], dict) or not isinstance(data["competitors"], dict):
+                    raise ValueError("Invalid ledger sections")
                 return data
         except Exception as e:
-            logger.warning("Could not read ledger %s: %s", LEDGER_PATH, e)
+            raise RuntimeError(f"Existing ledger is unreadable; refusing to overwrite {LEDGER_PATH}") from e
+        raise ValueError("Existing ledger must be a JSON object")
     return {"reports": {}, "competitors": {}}
 
 
 def save_ledger(ledger):
     """Persist the ledger to disk (creating data/ if needed)."""
+    os.makedirs(os.path.dirname(LEDGER_PATH), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(LEDGER_PATH))
     try:
-        os.makedirs(os.path.dirname(LEDGER_PATH), exist_ok=True)
-        with open(LEDGER_PATH, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(ledger, f, ensure_ascii=False, indent=2)
-    except Exception as e:
-        logger.warning("Could not write ledger %s: %s", LEDGER_PATH, e)
+        os.replace(tmp, LEDGER_PATH)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 def sync_history(base_url, ledger):
@@ -1298,7 +989,7 @@ def sync_history(base_url, ledger):
 
     url = f"{base_url}/api/history/sync"
     try:
-        resp = requests.post(url, json=payload, timeout=PUSH_TIMEOUT * 3)
+        resp = requests.post(url, json=payload, headers=_ingest_headers(), timeout=PUSH_TIMEOUT * 3)
         if resp.status_code == 200:
             logger.info("History ledger synced (%d report-weeks, %d competitor-weeks) to %s",
                         len(reports), len(payload.get("competitors", [])), url)
@@ -1313,12 +1004,8 @@ def sync_history(base_url, ledger):
 # Main
 # ---------------------------------------------------------------------------
 def get_current_week():
-    """Get current week's Monday and Sunday dates as YYYY-MM-DD strings."""
-    today = datetime.now()
-    days_since_monday = today.weekday()
-    monday = today - timedelta(days=days_since_monday)
-    sunday = monday + timedelta(days=6)
-    return monday.strftime("%Y-%m-%d"), sunday.strftime("%Y-%m-%d")
+    """Compatibility name: collect the most recently completed UTC week."""
+    return completed_week()
 
 
 def main():
@@ -1337,6 +1024,7 @@ def main():
     logger.info("Week: %s ~ %s", ws, we)
 
     ledger = load_ledger()
+    updated = False
 
     # Scrape MOZA data
     if not args.competitors_only:
@@ -1345,18 +1033,19 @@ def main():
             logger.info("MOZA report compiled successfully")
             report.setdefault("data_source", "real")
             ledger["reports"][ws] = report
+            updated = True
             if args.dry_run:
                 logger.info("[Dry run] Would push MOZA report:\n%s",
                             json.dumps(report, indent=2, ensure_ascii=False)[:500])
-            else:
-                push_moza_report(base_url, report)
+
         else:
             logger.warning("No MOZA data found")
 
     # Scrape competitor data
     if not args.moza_only:
         comp_data, summary = compile_competitor_data(ws, we)
-        if comp_data:
+        if comp_data and any(comp_data.values()):
+            updated = True
             logger.info("Competitor data compiled successfully")
             ledger["competitors"][ws] = {
                 "week_start": ws,
@@ -1375,21 +1064,21 @@ def main():
                 logger.info("[Dry run] Would push competitor data")
                 for brand, updates in comp_data.items():
                     logger.info("  %s: %d updates", brand, len(updates))
-            else:
-                push_competitor_data(base_url, ws, we, comp_data, summary)
+
         else:
             logger.warning("No competitor data found")
 
-    # Persist the ledger and rehydrate Render's history. This is what makes the
-    # trend survive Render's ephemeral filesystem (DB is wiped on redeploy).
+    if args.dry_run:
+        logger.info("Dry run complete; no ledger or server changes.")
+        return 0 if updated else 1
+    if not updated:
+        logger.warning("No fresh data; existing ledger and server unchanged.")
+        return 1
     save_ledger(ledger)
     logger.info("Ledger saved: %d report-weeks, %d competitor-weeks",
                 len(ledger["reports"]), len(ledger["competitors"]))
-    if not args.dry_run:
-        sync_history(base_url, ledger)
-
-    logger.info("Done!")
+    return 0 if sync_history(base_url, ledger) else 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
