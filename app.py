@@ -34,6 +34,11 @@ ALLOW_DEMO = os.environ.get("SENTIMENT_ALLOW_DEMO") == "1"
 # The web worker and background crawler share one small SQLite database.
 # Serialize complete transactions in this process and use rollback journaling.
 DB_LOCK = threading.RLock()
+DB_WAIT_SECONDS = 5.0
+
+
+class DatabaseBusy(RuntimeError):
+    """A short-lived database contention; the caller can retry."""
 
 
 @app.before_request
@@ -99,11 +104,11 @@ def invalid_database_value(exc):
 # ---------------------------------------------------------------------------
 # Database helpers
 # ---------------------------------------------------------------------------
-def get_db():
-    conn = sqlite3.connect(str(DB_PATH), timeout=30)
+def get_db(timeout=DB_WAIT_SECONDS):
+    conn = sqlite3.connect(str(DB_PATH), timeout=timeout)
     conn.row_factory = sqlite3.Row
     try:
-        conn.execute("PRAGMA busy_timeout=30000")
+        conn.execute(f"PRAGMA busy_timeout={int(timeout * 1000)}")
         conn.execute("PRAGMA synchronous=FULL")
     except Exception:
         conn.close()
@@ -112,7 +117,7 @@ def get_db():
 
 
 @contextmanager
-def db_conn():
+def db_conn(lock_timeout=DB_WAIT_SECONDS, sqlite_timeout=DB_WAIT_SECONDS):
     """Connection context manager: commit on success, rollback on error, and
     ALWAYS close.
 
@@ -124,16 +129,34 @@ def db_conn():
     """
     # No concurrent SQLite connections from the scheduler and HTTP threads.
     # The network fetch happens outside these short transactions.
-    with DB_LOCK:
-        conn = get_db()
+    if not DB_LOCK.acquire(timeout=lock_timeout):
+        raise DatabaseBusy("Database access temporarily busy")
+    try:
+        conn = get_db(timeout=sqlite_timeout)
         try:
             yield conn
-            conn.commit()
+            if conn.in_transaction:
+                conn.commit()
         except Exception:
             conn.rollback()
             raise
         finally:
             conn.close()
+    finally:
+        DB_LOCK.release()
+
+
+@app.errorhandler(DatabaseBusy)
+def database_busy(exc):
+    return jsonify(error="Database temporarily busy", status="retry"), 503, {"Retry-After": "3"}
+
+
+@app.errorhandler(sqlite3.OperationalError)
+def database_operational_error(exc):
+    if (getattr(exc, "sqlite_errorcode", 0) & 255) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+        return database_busy(exc)
+    app.logger.error("SQLite operation failed: %s", exc)
+    return jsonify(error="Database operation failed"), 500
 
 
 def init_db():
@@ -286,7 +309,10 @@ def seed_competitors(conn):
     Runs on every startup / fill so newly added brands are backfilled into an
     existing DB without requiring a fresh wipe.
     """
+    existing = {r[0] for r in conn.execute("SELECT name FROM competitors")}
     for name, color in _COMPETITOR_BRANDS:
+        if name in existing:
+            continue
         conn.execute(
             "INSERT OR IGNORE INTO competitors (name, color) VALUES (?,?)",
             (name, color)
@@ -831,9 +857,6 @@ def ensure_current_competitor_data(week_start, week_end):
     Tries the real-data crawler first; falls back to mock on failure.
     """
     with db_conn() as conn:
-        # Ensure every known competitor exists (idempotent — backfills new brands)
-        seed_competitors(conn)
-
         # Check if this week's data already exists
         cnt = conn.execute(
             "SELECT COUNT(*) FROM competitor_weekly_counts WHERE week_start=? AND week_end=? AND data_source='real'",
@@ -842,6 +865,7 @@ def ensure_current_competitor_data(week_start, week_end):
         if cnt > 0:
             return
 
+        seed_competitors(conn)
         # Determine variant (for mock fallback)
         total = conn.execute("SELECT COUNT(DISTINCT week_start) FROM competitor_updates").fetchone()[0]
 
@@ -1432,15 +1456,37 @@ def api_competitor_ingest():
 def healthz():
     """Readiness check without network, writes or credentials."""
     try:
-        with db_conn() as conn:
+        with db_conn(lock_timeout=0.5, sqlite_timeout=1.0) as conn:
             conn.execute("SELECT 1 FROM weekly_reports LIMIT 1").fetchone()
             conn.execute("SELECT 1 FROM competitor_weekly_counts LIMIT 1").fetchone()
             check = conn.execute("PRAGMA quick_check(1)").fetchone()[0]
             if check != "ok":
                 return jsonify(status="unavailable", service="sentiment-monitor"), 503
         return jsonify(status="ok", service="sentiment-monitor", commit=os.environ.get("RENDER_GIT_COMMIT", "")[:12])
-    except sqlite3.Error:
-        return jsonify(status="unavailable", service="sentiment-monitor"), 503
+    except (sqlite3.Error, DatabaseBusy):
+        return jsonify(status="unavailable", service="sentiment-monitor"), 503, {"Retry-After": "3"}
+
+@app.get("/api/operational-status")
+def operational_status():
+    """Freshness is independent of readiness; a missing brand is unknown, not zero."""
+    expected, end = completed_week()
+    with db_conn(lock_timeout=0.5, sqlite_timeout=1.0) as conn:
+        latest_report = conn.execute(
+            "SELECT MAX(week_start) FROM weekly_reports WHERE data_source='real'").fetchone()[0]
+        latest_comp = conn.execute(
+            "SELECT MAX(week_start) FROM competitor_weekly_counts WHERE data_source='real'").fetchone()[0]
+        count = conn.execute(
+            "SELECT COUNT(*) FROM competitor_weekly_counts WHERE week_start=? AND week_end=? AND data_source='real'",
+            (expected,end)).fetchone()[0]
+        details = conn.execute(
+            "SELECT COUNT(*) FROM competitor_updates WHERE week_start=? AND week_end=?",
+            (expected,end)).fetchone()[0]
+        total = conn.execute("SELECT COUNT(*) FROM competitors").fetchone()[0]
+    stale = latest_report != expected or latest_comp != expected
+    return jsonify(service="sentiment-monitor", status="stale" if stale else "partial" if count < total else "current",
+                   expected_week_start=expected, expected_week_end=end, latest_real_report_week=latest_report,
+                   latest_real_competitor_week=latest_comp, observed_brands=count, configured_brands=total,
+                   itemized_updates=details, stale=stale, commit=os.environ.get("RENDER_GIT_COMMIT","")[:12])
 
 
 @app.route("/")
@@ -1525,8 +1571,10 @@ def _bg_seed_data():
     timeouts.
     """
     try:
+        # seed_mock_data already ensures competitor data for the completed week.
         seed_mock_data()
-        seed_competitor_mock_data()
+        if ALLOW_DEMO:
+            seed_competitor_mock_data()
     except Exception as e:
         app.logger.error(f"[Startup] Background seed failed: {e}")
 
