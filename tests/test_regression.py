@@ -53,6 +53,33 @@ class TestSentiment(unittest.TestCase):
         app._apply_history_sync([{**REPORT,"mention_count":99}], [], preserve_existing=True)
         self.assertEqual(self.client.get("/api/history").json[0]["mention_count"], 10)
 
+    def test_partial_competitor_sync_preserves_missing_brand(self):
+        week = {"week_start":REPORT["week_start"], "week_end":REPORT["week_end"],
+                "data_source":"real", "summary":"first",
+                "data":{"Fanatec":[["product_change","first","RSS","neutral"]],
+                        "Thrustmaster":[["product_change","second","RSS","neutral"]]}}
+        app._apply_history_sync([], [week])
+        partial = {**week, "summary":"partial",
+                   "data":{"Fanatec":[["product_change","new","RSS","neutral"]]}}
+        app._apply_history_sync([], [partial])
+        detail = {row["name"]:row for row in self.client.get("/api/competitors?week="+REPORT["week_start"]).json}
+        self.assertEqual(detail["Thrustmaster"]["updates"][0]["content"],"second")
+        self.assertEqual(detail["Fanatec"]["updates"][0]["content"],"new")
+        self.assertIn("Thrustmaster", self.client.get("/api/competitors/summary").json["summary"])
+        self.assertEqual(self.client.get("/api/competitors/history").json[-1]["total"],2)
+
+    def test_checkpoint_restores_missing_brand_without_replacing_real_brand(self):
+        week = {"week_start":REPORT["week_start"], "week_end":REPORT["week_end"],
+                "data_source":"real", "summary":"verified",
+                "data":{"Fanatec":[["product_change","first","RSS","neutral"]],
+                        "Thrustmaster":[["product_change","second","RSS","neutral"]]}}
+        app._apply_history_sync([], [{**week,"data":{"Fanatec":[["product_change","existing","RSS","neutral"]]}}])
+        self.assertEqual(app._apply_history_sync([], [week], preserve_existing=True)["competitor_weeks_synced"],1)
+        self.assertEqual(app._apply_history_sync([], [week], preserve_existing=True)["competitor_weeks_synced"],0)
+        detail = {row["name"]:row for row in self.client.get("/api/competitors?week="+REPORT["week_start"]).json}
+        self.assertEqual(detail["Fanatec"]["updates"][0]["content"],"existing")
+        self.assertEqual(detail["Thrustmaster"]["updates"][0]["content"],"second")
+
     def test_invalid_bulk_is_atomic(self):
         r = self.client.post("/api/history/sync",json={"reports":[REPORT, {"week_start":"bad"}]})
         self.assertEqual(r.status_code,400)
@@ -149,6 +176,23 @@ class TestSentiment(unittest.TestCase):
             result, summary = crawler.compile_competitor_updates("2026-12-21","2026-12-27")
         self.assertEqual(set(result), {"Simagic"})
         self.assertIn("1/2", summary)
+
+    def test_cli_partial_collection_retains_missing_brand_and_count(self):
+        week = REPORT["week_start"]
+        existing = {"reports": {}, "competitors": {week:{
+            "week_start":week, "week_end":REPORT["week_end"],"data_source":"real",
+            "counts":{"Thrustmaster":2}, "data":{"Thrustmaster":[
+                ["product_change","old 1","RSS","neutral"],["product_change","old 2","RSS","neutral"]]}}}}
+        result = {"Fanatec":[("product_change","new","RSS","neutral")]}
+        with patch.object(scraper,"get_current_week",return_value=(week,REPORT["week_end"])), \
+             patch.object(scraper,"compile_competitor_data",return_value=(result,"new summary")), \
+             patch.object(scraper,"load_ledger",return_value=existing), \
+             patch.object(scraper,"save_ledger") as save, patch.object(scraper,"sync_history",return_value=True), \
+             patch.object(sys,"argv",["scraper","--competitors-only"]):
+            self.assertEqual(scraper.main(),0)
+        saved=save.call_args.args[0]["competitors"][week]
+        self.assertEqual(saved["counts"],{"Thrustmaster":2,"Fanatec":1})
+        self.assertEqual(len(saved["data"]["Thrustmaster"]),2)
 
     def test_dry_run_does_not_save_or_sync(self):
         with patch.object(scraper, "compile_moza_report", return_value=REPORT), \

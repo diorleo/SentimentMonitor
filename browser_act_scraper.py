@@ -1047,17 +1047,24 @@ def main():
         if comp_data and any(comp_data.values()):
             updated = True
             logger.info("Competitor data compiled successfully")
+            previous = ledger["competitors"].get(ws, {})
+            prior_data = previous.get("data", {}) if previous.get("data_source") == "real" else {}
+            prior_counts = previous.get("counts", {}) if previous.get("data_source") == "real" else {}
+            retained = sorted((set(prior_data) | set(prior_counts)) - set(comp_data))
+            if retained:
+                summary += " 本次采集保留已有品牌历史记录：" + "、".join(retained) + "。"
             ledger["competitors"][ws] = {
                 "week_start": ws,
                 "week_end": we,
                 "summary": summary,
                 "data_source": "real",
-                "counts": {brand: len(updates)
-                           for brand, updates in comp_data.items()},
+                "counts": {**prior_counts, **{brand: len(updates)
+                           for brand, updates in comp_data.items()}},
                 "data": {
-                    brand: [[cat, content, src, sent]
+                    **prior_data,
+                    **{brand: [[cat, content, src, sent]
                             for (cat, content, src, sent) in updates]
-                    for brand, updates in comp_data.items()
+                    for brand, updates in comp_data.items()}
                 },
             }
             if args.dry_run:
