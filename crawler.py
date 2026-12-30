@@ -143,6 +143,13 @@ SIM_RACING_FEEDS = {
     "MSFS Addons": {"feed":"https://msfsaddons.com/feed/"},
 }
 
+# Independently verified public RSS. The technology feed is broad; only
+# controller-related headlines enter the shared competitor evidence pool.
+CONTROLLER_FEEDS = {
+    "Notebookcheck": "https://www.notebookcheck.net/News.152.100.html",
+    "CGMagazine": "https://www.cgmagonline.com/feed/",
+}
+
 # Search queries
 MOZA_QUERY = "MOZA"
 COMPETITOR_QUERIES = {
@@ -167,6 +174,20 @@ COMPETITOR_QUERIES = {
 GAMEPAD_BRANDS = {
     "GameSir", "Flydigi", "SCUF", "8BitDo", "BEITONG", "PDP", "PowerA",
 }
+
+# Reviewed distinctive model aliases may identify a brand in an article
+# whose headline omits the manufacturer. Require the full model phrase and
+# controller context; do not treat a search query alone as evidence.
+def matches_competitor(brand, item):
+    text = _combined_text(item)
+    pattern = r"(?<!\w)" + re.escape(brand) + r"(?!\w)"
+    if re.search(pattern, text, re.I):
+        return True
+    if brand == "Flydigi":
+        title = str(item.get("title") or "")
+        return bool(re.search(r"\bAPEX\s+6\s+Pro\b", title, re.I)
+                    and re.search(r"\b(?:controller|gamepad)\b", title, re.I))
+    return False
 
 # Category keywords for competitor post classification
 _PRODUCT_KEYWORDS = {
@@ -472,16 +493,20 @@ def crawl_shared_feeds():
     """One request per publisher for all brands, using only public general RSS.
     Source failures remain isolated, and exact-week filtering happens later.
     """
-    def fetch(site, url):
+    def fetch(site, url, controller_only=False):
         try:
             response = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=8)
             response.raise_for_status()
             root = ET.fromstring(response.content)
-            return [{"title": item.findtext("title", ""),
+            records = [{"title": item.findtext("title", ""),
                      "description": _strip_html(item.findtext("description", "")),
                      "pub_date": item.findtext("pubDate", ""),
                      "link": item.findtext("link", ""), "source": site}
                     for item in root.findall(".//item")]
+            if controller_only:
+                records = [item for item in records if re.search(
+                    r"\b(?:controllers?|gamepads?|joysticks?)\b", item["title"], re.I)]
+            return records
         except (requests.RequestException, ET.ParseError, ValueError) as exc:
             logger.warning("Shared RSS %s unavailable: %s", site, type(exc).__name__)
             return []
@@ -489,6 +514,7 @@ def crawl_shared_feeds():
     with ThreadPoolExecutor(max_workers=4) as pool:
         futures = [pool.submit(fetch, site, config["feed"])
                    for site, config in SIM_RACING_FEEDS.items() if config.get("feed")]
+        futures += [pool.submit(fetch, site, url, True) for site, url in CONTROLLER_FEEDS.items()]
         return [item for future in as_completed(futures) for item in future.result()]
 
 
@@ -843,8 +869,7 @@ def compile_competitor_updates(week_start, week_end):
             logger.exception("Google News failed for %s; using shared publisher feeds", brand)
             news = []
         items = (news or []) + shared
-        pattern = r"(?<!\w)" + re.escape(brand) + r"(?!\w)"
-        items = [i for i in items if re.search(pattern, _combined_text(i), re.I)]
+        items = [i for i in items if matches_competitor(brand, i)]
         valid = week_observations(items, week_start, week_end)
         events = cluster_news_events(valid)
         logger.info("[Crawler] %s: %d unique articles -> %d event samples before cap", brand, len(valid), len(events))
