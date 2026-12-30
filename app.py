@@ -1170,24 +1170,39 @@ def _apply_history_sync(reports, comps, prune_mock=False, preserve_existing=Fals
             if not comp or not comp.get("week_start") or not comp.get("week_end"):
                 continue
             ws, we = comp["week_start"], comp["week_end"]
-            if preserve_existing and conn.execute(
-                "SELECT 1 FROM competitor_weekly_counts WHERE week_start=? AND week_end=? AND data_source='real'",
-                (ws, we)
-            ).fetchone():
-                continue
-            # competitor_updates has no UNIQUE key, so clear that week first to
-            # keep repeated syncs idempotent (otherwise rows would duplicate).
-            conn.execute(
-                "DELETE FROM competitor_updates WHERE week_start=? AND week_end=?",
-                (ws, we)
-            )
-            _insert_competitor_data(
-                conn, ws, we,
-                {k: [tuple(u) for u in v] for k, v in (comp.get("data") or {}).items()},
-                comp.get("summary", ""),
-                counts=comp.get("counts"),
-                data_source=comp.get("data_source", "real"),
-            )
+            # A partial RSS run must not erase another brand's verified rows.
+            # On startup, restore missing brands but never replace a real
+            # brand already stored in this week.
+            existing = {r["name"]: (r["id"], r["data_source"])
+                        for r in conn.execute(
+                            """SELECT c.id, c.name, w.data_source
+                               FROM competitor_weekly_counts w JOIN competitors c
+                               ON c.id=w.competitor_id
+                               WHERE w.week_start=? AND w.week_end=?""", (ws, we))}
+            incoming_data = {k: [tuple(u) for u in v] for k, v in (comp.get("data") or {}).items()}
+            incoming_counts = dict(comp.get("counts") or {})
+            incoming_source = comp.get("data_source", "real")
+            protected = {name for name, (_, source) in existing.items()
+                         if source == "real" and (preserve_existing or
+                             incoming_source != "real" or not incoming_data.get(name))}
+            for name in protected:
+                incoming_data.pop(name, None)
+                incoming_counts.pop(name, None)
+            if not incoming_data and not incoming_counts:
+                if existing:
+                    continue
+            for name in incoming_data:
+                if name in existing:
+                    conn.execute(
+                        "DELETE FROM competitor_updates WHERE competitor_id=? AND week_start=? AND week_end=?",
+                        (existing[name][0], ws, we))
+            summary = comp.get("summary", "")
+            retained = sorted(name for name, (_, source) in existing.items()
+                              if source == "real" and name not in incoming_data and name not in incoming_counts)
+            if retained:
+                summary += " 本次同步保留已有品牌历史记录：" + "、".join(retained) + "。"
+            _insert_competitor_data(conn, ws, we, incoming_data, summary,
+                                    counts=incoming_counts, data_source=incoming_source)
             comp_weeks += 1
 
     return {"reports_synced": synced, "competitor_weeks_synced": comp_weeks,

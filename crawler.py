@@ -24,7 +24,7 @@ from email.utils import parsedate_to_datetime
 from collections import defaultdict
 
 import requests
-from observations import week_observations, lookback_days
+from observations import week_observations, lookback_days, combined_text, cluster_news_events, news_event_identity
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 logger = logging.getLogger(__name__)
@@ -192,14 +192,7 @@ def _strip_html(text):
 
 def _combined_text(item):
     """Extract combined text from a Reddit post or news item."""
-    title = _strip_html(item.get("title"))
-    body = _strip_html(item.get("body") or item.get("description"))
-    # RSS aggregators often repeat the same headline in their description.
-    if not body or body.casefold() == title.casefold() or body.casefold() in title.casefold():
-        return title
-    if body.casefold().startswith(title.casefold()):
-        return body
-    return f"{title} {body}".strip()
+    return combined_text(item)
 
 
 def _truncate(text, max_len=200):
@@ -701,11 +694,11 @@ def _generate_competitor_summary(comp_data):
         notable = updates[0][1][:80] if updates else ""
 
         if pos > neg:
-            tone = "社区反馈偏正面"
+            tone = "已采集报道文本偏正面"
         elif neg > pos:
-            tone = "出现一些负面讨论"
+            tone = "已采集报道文本偏负面"
         else:
-            tone = "动态平稳"
+            tone = "已采集报道文本无明显倾向"
 
         parts.append(f"{brand}本周{tone}" + (f"，主要动态：{notable}" if notable else ""))
 
@@ -713,7 +706,7 @@ def _generate_competitor_summary(comp_data):
         return "本周未监测到竞品重大动态。"
 
     summary = "本周竞品动态：" + "；".join(parts) + "。"
-    summary += "MOZA 需持续关注竞品产品发布和社区反馈，保持竞争力。"
+    summary += "以上为报道文本倾向，并非用户或全网情绪调查。"
     return summary
 
 
@@ -853,14 +846,21 @@ def compile_competitor_updates(week_start, week_end):
         pattern = r"(?<!\w)" + re.escape(brand) + r"(?!\w)"
         items = [i for i in items if re.search(pattern, _combined_text(i), re.I)]
         valid = week_observations(items, week_start, week_end)
+        events = cluster_news_events(valid)
+        logger.info("[Crawler] %s: %d unique articles -> %d event samples before cap", brand, len(valid), len(events))
         updates = []
-        for item in valid[:MAX_PER_BRAND]:
+        for item, source in events[:MAX_PER_BRAND]:
             text = _combined_text(item)
             if not text.strip():
                 continue
             label, _ = analyze_sentiment(text)
-            updates.append((_categorize_update(text), _truncate(text, 200),
-                            item.get("source","Google News"), label))
+            identity = news_event_identity(item)
+            category = _categorize_update(text)
+            if identity and identity[0][0] == "availability":
+                category = "product_change"
+            elif identity and identity[0][0] == "gt7":
+                category = "business_movement"
+            updates.append((category, _truncate(text, 200), source, label))
         return brand, updates
 
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -885,5 +885,5 @@ def compile_competitor_updates(week_start, week_end):
         logger.warning("[Crawler] No competitor data found from any source")
         return None, None
 
-    summary = _generate_competitor_summary(result) + f" 本次仅有 {len(result)}/{len(COMPETITOR_QUERIES)} 个品牌获得已核实样本，每品牌最多展示 4 条样本；未覆盖品牌不代表零讨论。"
+    summary = _generate_competitor_summary(result) + f" 本次仅有 {len(result)}/{len(COMPETITOR_QUERIES)} 个品牌获得已核实样本，每品牌最多展示 4 条事件样本；同一明确事件的不同媒体报道合并，未覆盖品牌不代表零讨论。"
     return result, summary
