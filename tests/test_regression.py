@@ -34,6 +34,41 @@ class TestSentiment(unittest.TestCase):
                           "competitor_updates", "competitor_weekly_counts", "competitor_summaries"):
                 conn.execute(f"DELETE FROM {table}")
 
+    def test_readiness_returns_promptly_when_database_busy(self):
+        import threading, time
+        locked, release = threading.Event(), threading.Event()
+        def hold():
+            with app.DB_LOCK:
+                locked.set()
+                release.wait(5)
+        thread = threading.Thread(target=hold)
+        thread.start()
+        try:
+            self.assertTrue(locked.wait(2))
+            start = time.monotonic()
+            response = self.client.get("/healthz")
+            self.assertEqual(response.status_code, 503)
+            self.assertLess(time.monotonic() - start, 2.0)
+        finally:
+            release.set()
+            thread.join(2)
+        self.assertEqual(self.client.get("/healthz").status_code, 200)
+
+    def test_current_week_does_not_seed_or_crawl_twice(self):
+        week = {"week_start":REPORT["week_start"], "week_end":REPORT["week_end"],
+                "data_source":"real","summary":"first",
+                "data":{"Fanatec":[["product_change","first","RSS","neutral"]]}}
+        app._apply_history_sync([REPORT],[week])
+        with patch.object(app,"seed_competitors") as seed, patch.object(crawler,"compile_competitor_updates") as crawl:
+            app.ensure_current_competitor_data(week["week_start"],week["week_end"])
+            seed.assert_not_called()
+            crawl.assert_not_called()
+        with patch.object(app,"completed_week",return_value=(week["week_start"],week["week_end"])):
+            status = self.client.get("/api/operational-status").json
+        self.assertEqual(status["status"],"partial")
+        self.assertEqual(status["observed_brands"],1)
+        self.assertFalse(status["stale"])
+
     def test_validation_and_token(self):
         self.assertEqual(self.client.post("/api/ingest",json=[]).status_code, 400)
         self.assertEqual(self.client.post("/api/ingest",json={**REPORT,"week_start":"bad"}).status_code, 400)
