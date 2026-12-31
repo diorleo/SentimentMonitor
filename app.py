@@ -1336,6 +1336,39 @@ def api_competitors():
     return jsonify(result)
 
 
+@app.get("/api/competitors/coverage")
+def api_competitor_coverage():
+    """Per-brand evidence status, with unknown distinct from a real zero or backfill."""
+    start, end = completed_week()
+    if "week" in request.args:
+        try:
+            selected = date.fromisoformat(request.args["week"])
+            start, end = selected.isoformat(), (selected + timedelta(days=6)).isoformat()
+            _validate_week({"week_start": start, "week_end": end})
+        except ValueError:
+            return jsonify(error="Expected a Monday reporting week (YYYY-MM-DD)"), 400
+    with db_conn() as conn:
+        rows = conn.execute("""SELECT c.name, w.mention_count, w.data_source,
+                   COUNT(u.id) AS itemized
+            FROM competitors c LEFT JOIN competitor_weekly_counts w
+                ON w.competitor_id=c.id AND w.week_start=? AND w.week_end=?
+            LEFT JOIN competitor_updates u ON u.competitor_id=c.id
+                AND u.week_start=? AND u.week_end=?
+            GROUP BY c.id,c.name,w.mention_count,w.data_source ORDER BY c.name""",
+            (start,end,start,end)).fetchall()
+    brands = []
+    for r in rows:
+        source = r["data_source"]
+        observed = source == "real" and r["mention_count"] is not None and r["mention_count"] > 0
+        brands.append(dict(name=r["name"], status="observed" if observed else "historical_nonreal" if source and source != "real" else "unknown",
+                           verified_count=r["mention_count"] if observed else None,
+                           recorded_count=r["mention_count"], data_source=source,
+                           itemized_updates=r["itemized"]))
+    return jsonify(week_start=start, week_end=end, configured_brands=len(brands),
+                   observed_brands=sum(b["status"] == "observed" for b in brands), brands=brands,
+                   scope="Verified evidence samples, not total online discussion. Unknown is not zero.")
+
+
 @app.route("/api/competitors/history")
 def api_competitors_history():
     """Competitor mention-count trend — one entry per stored week (oldest first).
