@@ -1138,14 +1138,24 @@ def _validate_history_entries(reports, comps):
         _validate_report(rep)
     for comp in comps:
         _validate_week(comp)
-        if not isinstance(comp.get("data", {}), dict) or not isinstance(comp.get("counts", {}), dict):
+        data, counts = comp.get("data", {}), comp.get("counts", {})
+        if not isinstance(data, dict) or not isinstance(counts, dict):
             raise ValueError("Competitor data and counts must be objects")
-        for updates in comp.get("data", {}).values():
+        for name, updates in data.items():
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError("Competitor name required")
             if not isinstance(updates, list) or any(not isinstance(u, (list, tuple)) or len(u) != 4 or any(not isinstance(v, str) for v in u) for u in updates):
                 raise ValueError("Competitor updates require four text fields")
-        for count in comp.get("counts", {}).values():
-            if isinstance(count, bool) or not isinstance(count, int) or count < 0:
-                raise ValueError("Competitor count must be a nonnegative integer")
+            if len({tuple(u) for u in updates}) != len(updates):
+                raise ValueError("Duplicate competitor updates")
+        for name, count in counts.items():
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError("Competitor name required")
+            if isinstance(count, bool) or not isinstance(count, int) or count < len(data.get(name, [])):
+                raise ValueError("Competitor count must be a nonnegative integer covering its updates")
+    for rows in (reports, comps):
+        if len({r["week_start"] for r in rows}) != len(rows):
+            raise ValueError("Duplicate ledger weeks")
 
 
 def _apply_history_sync(reports, comps, prune_mock=False, preserve_existing=False):
@@ -1546,9 +1556,6 @@ def _rehydrate_from_ledger():
 
         reports, comps = entries("reports"), entries("competitors")
         _validate_history_entries(reports, comps)
-        for rows in (reports, comps):
-            if len({r["week_start"] for r in rows}) != len(rows):
-                raise ValueError("Duplicate ledger weeks")
         if not reports and not comps:
             if configured:
                 raise ValueError("Configured ledger contains no weeks")

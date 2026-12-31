@@ -69,3 +69,11 @@ python scripts/merge_verified_week.py --base data/history.json --archive /privat
 - 数据库锁最长等待 5 秒；健康探测只等 0.5 秒、SQLite 查询忙等最多 1 秒，繁忙时返回 503 而非卡死。已存在的真实周报不再重复写入品牌初始化。Gunicorn 使用 1 个进程、2 个线程，避免重复运行调度器。
 - `GET /api/operational-status` 只读检查已结束的 UTC 周、最近真实周报、竞品覆盖数；partial 不等于全网无讨论，stale 不等于网站停机。
 - 免费实例仍可能休眠；运行状态不承诺零冷启动延迟。
+
+### P6：增量恢复验证
+
+历史同步与启动恢复拒绝重复周、重复品牌明细以及低于已备份明细数的提及计数。
+已有私有账本中某个真实周的 MOZA 周报和竞品历史保持不变；如后续 API
+归档仅新增已验证品牌，可显式使用 `merge_verified_week.py --allow-new-brands`
+执行追加式恢复。旧品牌内容或计数冲突时拒绝合并；无明细的新品牌不算已观测，
+不覆盖原始账本。默认仍拒绝替换任何有冲突的周。
