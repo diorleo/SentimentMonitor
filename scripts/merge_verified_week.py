@@ -21,7 +21,43 @@ REPORT_FIELDS = ("week_start", "week_end", "overall_summary", "mention_count", "
 UPDATE_FIELDS = ("category", "content", "source", "sentiment")
 
 
-def merge_week(base, archive):
+def merge_new_brands(previous, incoming):
+    """Return the previous real week plus entirely new verified brands.
+
+    Existing observations, report week and counts are immutable. A newer
+    partial scan may omit already backed-up brands, but cannot replace them.
+    """
+    if any(row.get("data_source") != "real" for row in (previous, incoming)):
+        raise ValueError("Incremental merge requires two real weeks")
+    if any(previous.get(k) != incoming.get(k) for k in ("week_start", "week_end")):
+        raise ValueError("Incremental merge week mismatch")
+    result = copy.deepcopy(previous)
+    for row in (previous, incoming):
+        for name in set(row["data"]) | set(row["counts"]):
+            updates = row["data"].get(name, [])
+            count = row["counts"].get(name, len(updates))
+            if type(count) is not int or count < len(updates) or len({tuple(u) for u in updates}) != len(updates):
+                raise ValueError("Invalid or duplicate competitor evidence")
+    old_names = set(previous["data"]) | set(previous["counts"])
+    new_names = set(incoming["data"]) | set(incoming["counts"])
+    added = []
+    for name in sorted(new_names):
+        updates = incoming["data"].get(name, [])
+        count = incoming["counts"].get(name, len(updates))
+        if name in old_names:
+            old_updates = previous["data"].get(name, [])
+            if sorted(updates) != sorted(old_updates) or count != previous["counts"].get(name, len(old_updates)):
+                raise ValueError(f"Refusing to replace conflicting brand evidence: {name}")
+        elif updates and count >= len(updates):
+            result["data"][name] = copy.deepcopy(updates)
+            result["counts"][name] = count
+            added.append(name)
+    if added:
+        result["summary"] = result.get("summary", "") + " 新增已验证品牌：" + "、".join(added) + "。"
+    return result
+
+
+def merge_week(base, archive, allow_new_brands=False):
     with open(base, encoding="utf-8") as f:
         ledger = json.load(f)
     if not isinstance(ledger, dict) or any(not isinstance(ledger.get(k), dict) for k in ("reports", "competitors")):
@@ -71,7 +107,10 @@ def merge_week(base, archive):
     for section, row in (("reports", report), ("competitors", comp)):
         previous = result[section].get(ws)
         if previous is not None and previous != row:
-            raise ValueError(f"Refusing to replace a conflicting {section} week: {ws}")
+            if section == "competitors" and allow_new_brands:
+                row = merge_new_brands(previous, row)
+            else:
+                raise ValueError(f"Refusing to replace a conflicting {section} week: {ws}")
         result[section][ws] = row
     return result
 
@@ -96,8 +135,9 @@ def main():
     parser.add_argument("--base", required=True)
     parser.add_argument("--archive", required=True)
     parser.add_argument("--destination", required=True)
+    parser.add_argument("--allow-new-brands", action="store_true", help="Append only new verified brands to an existing real week")
     args = parser.parse_args()
-    result = merge_week(args.base, args.archive)
+    result = merge_week(args.base, args.archive, allow_new_brands=args.allow_new_brands)
     write_new(args.destination, result)
     print(f"Verified ledger: {len(result['reports'])} report weeks; {len(result['competitors'])} competitor weeks")
 
