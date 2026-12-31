@@ -171,6 +171,19 @@ COMPETITOR_QUERIES = {
     "PowerA": "PowerA controller",
 }
 
+# At most one extra public RSS query for brands with no verified first-pass sample.
+# Use distinct product-context wording, not new unverified brand/model aliases.
+SECONDARY_COMPETITOR_QUERIES = {
+    "Fanatec": "Fanatec racing wheel", "Simagic": "Simagic wheelbase",
+    "Thrustmaster": "Thrustmaster steering wheel", "PXN": "PXN racing wheel",
+    "WINCTRL": "WINCTRL flight controls", "VIRPIL": "VIRPIL flight controls",
+    "Conspit": "Conspit racing wheel", "Asetek": "Asetek wheelbase",
+    "GameSir": "GameSir gamepad", "Flydigi": "Flydigi gamepad",
+    "SCUF": "SCUF gamepad", "8BitDo": "8BitDo gamepad",
+    "BEITONG": "BEITONG gamepad", "PDP": "PDP controller gamepad",
+    "PowerA": "PowerA gamepad",
+}
+
 GAMEPAD_BRANDS = {
     "GameSir", "Flydigi", "SCUF", "8BitDo", "BEITONG", "PDP", "PowerA",
 }
@@ -182,6 +195,9 @@ def matches_competitor(brand, item):
     text = _combined_text(item)
     pattern = r"(?<!\w)" + re.escape(brand) + r"(?!\w)"
     if re.search(pattern, text, re.I):
+        # PDP is an ambiguous acronym, so require controller-related evidence.
+        if brand == "PDP":
+            return bool(re.search(r"\b(?:gamepad|controller|gaming)\b", text, re.I))
         return True
     if brand == "Flydigi":
         title = str(item.get("title") or "")
@@ -872,6 +888,15 @@ def compile_competitor_updates(week_start, week_end):
         items = [i for i in items if matches_competitor(brand, i)]
         valid = week_observations(items, week_start, week_end)
         events = cluster_news_events(valid)
+        fallback = SECONDARY_COMPETITOR_QUERIES.get(brand)
+        if not events and fallback and fallback != news_query:
+            try:
+                secondary = crawl_google_news(fallback, days=days, week_start=week_start, week_end=week_end)
+                valid = week_observations(items + [i for i in (secondary or []) if matches_competitor(brand, i)],
+                                          week_start, week_end)
+                events = cluster_news_events(valid)
+            except Exception:
+                logger.warning("Secondary public RSS failed for %s", brand, exc_info=True)
         logger.info("[Crawler] %s: %d unique articles -> %d event samples before cap", brand, len(valid), len(events))
         updates = []
         for item, source in events[:MAX_PER_BRAND]:

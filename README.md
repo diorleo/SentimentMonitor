@@ -77,3 +77,6 @@ python scripts/merge_verified_week.py --base data/history.json --archive /privat
 归档仅新增已验证品牌，可显式使用 `merge_verified_week.py --allow-new-brands`
 执行追加式恢复。旧品牌内容或计数冲突时拒绝合并；无明细的新品牌不算已观测，
 不覆盖原始账本。默认仍拒绝替换任何有冲突的周。
+
+### P7 brand evidence coverage
+`GET /api/competitors/coverage?week=YYYY-MM-DD` (Monday; defaults to last completed week) reports verified samples, historical non-real counts and unknown brands separately. Unknown is not zero. The public RSS collector makes at most one alternative context-specific search for each brand without verified first-pass evidence, using the same date, identity and event checks.
